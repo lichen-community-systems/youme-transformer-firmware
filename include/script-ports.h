@@ -37,7 +37,6 @@ struct ScriptPorts {
         return MidiReceiver{
             utils::bind<&ScriptInput::receiveMessage>(&input),
             utils::bind<&ScriptInput::receiveSysex>(&input),
-            utils::bind<&ScriptInput::receiveSysex>(&input),
             utils::bind<&ScriptInput::hasRoomToParse>(&input)};
     }
 

@@ -4,7 +4,7 @@
 #pragma once
 
 #include <cstddef> // size_t
-#include <cstdint> // uint8_t
+#include <cstdint> // uint8_t, uint32_t
 #include "signaletic-midi-parser.h"
 #include "midi-receiver.h"
 
@@ -21,39 +21,37 @@ struct MidiInput {
 
     void init(MidiReceiver midiReceiver) {
         receiver = midiReceiver;
-        sig_MidiParser_init(&parser, sysexBuffer, sysexBufferSize,
-            &PARSER_CALLBACKS, &receiver);
+        sig_MidiParser_init(&parser, sysexBuffer, sysexBufferSize);
     }
 
     bool hasRoomToParse(size_t numInputBytes) const {
         return receiver.hasRoomToParse(numInputBytes, sysexBufferSize);
     }
 
-    void parse(const uint8_t* bytes, size_t size) {
-        sig_MidiParser_feedBytes(&parser, bytes, size);
+    // Time is in microseconds.
+    void parse(const uint8_t* bytes, size_t size, uint32_t time) {
+        const uint8_t* cursor = bytes;
+        struct sig_MidiEvent event;
+        while (sig_MidiParser_nextEvent(&parser, &cursor, bytes + size, time,
+            &event)) {
+            dispatch(event);
+        }
     }
 
     void reset() {
-        sig_MidiParser_reset(&parser);
+        struct sig_MidiEvent event;
+        if (sig_MidiParser_reset(&parser, &event)) {
+            dispatch(event);
+        }
     }
 
-    static void passMessage(void* context, const uint8_t* message,
-        size_t size) {
-        static_cast<MidiReceiver*>(context)->receiveMessage(message, size);
-    }
+    void dispatch(const struct sig_MidiEvent& event) {
+        if (event.type == sig_MidiEventType_MESSAGE) {
+            receiver.receiveMessage(event.message);
+            return;
+        }
 
-    static void passSysexChunk(void* context, const uint8_t* sysexData,
-        size_t size) {
-        static_cast<MidiReceiver*>(context)->receiveSysexChunk(sysexData,
-            size);
+        receiver.receiveSysex(event.sysexData, event.sysexSize,
+            event.sysexState);
     }
-
-    static void passSysexEnd(void* context, const uint8_t* sysexData,
-        size_t size) {
-        static_cast<MidiReceiver*>(context)->receiveSysexEnd(sysexData, size);
-    }
-
-    static constexpr sig_MidiParser_Callbacks PARSER_CALLBACKS = {
-        passMessage, passSysexChunk, passSysexEnd
-    };
 };

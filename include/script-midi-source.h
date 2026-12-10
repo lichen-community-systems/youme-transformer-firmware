@@ -24,6 +24,7 @@ struct ScriptMidiSource {
     }
 
     void write(const uint8_t* bytes, size_t size) {
-        parser.parse(bytes, size);
+        // Nothing reads the time of a script's output yet, so pass 0 for now.
+        parser.parse(bytes, size, 0);
     }
 };

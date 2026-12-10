@@ -5,6 +5,7 @@
 #include <cstdint> // uint8_t
 #include <cstring> // memset
 #include <unity.h>
+#include "signaletic-midi-parser.h"
 #include "output-pins.h"
 #include "script-startup.h"
 #include "status-lights.h"
@@ -49,16 +50,16 @@ void test_StatusLights_start_turnsBothLightsOff(void) {
 }
 
 void test_StatusLights_showNotes_followsNotes(void) {
-    const uint8_t noteOn[] = {0x90, 60, 64};
-    const uint8_t controlChange[] = {0xB0, 1, 64};
-    const uint8_t noteOff[] = {0x80, 60, 0};
+    sig_MidiMessage noteOn = {{0x90, 60, 64}, 3};
+    sig_MidiMessage controlChange = {{0xB0, 1, 64}, 3};
+    sig_MidiMessage noteOff = {{0x80, 60, 0}, 3};
     lights.start();
 
-    lights.showNotes(noteOn, sizeof(noteOn));
+    lights.showNotes(noteOn);
     TEST_ASSERT_TRUE(fakePins.isHigh[NOTE_PIN]);
-    lights.showNotes(controlChange, sizeof(controlChange));
+    lights.showNotes(controlChange);
     TEST_ASSERT_TRUE(fakePins.isHigh[NOTE_PIN]);
-    lights.showNotes(noteOff, sizeof(noteOff));
+    lights.showNotes(noteOff);
 
     TEST_ASSERT_FALSE(fakePins.isHigh[NOTE_PIN]);
     TEST_ASSERT_FALSE(fakePins.isHigh[MAIN_PIN]);

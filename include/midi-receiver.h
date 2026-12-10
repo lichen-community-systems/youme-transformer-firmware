@@ -5,15 +5,13 @@
 
 #include <cstddef> // size_t
 #include <cstdint> // uint8_t
+#include "signaletic-midi-parser.h"
 #include "utils/callback.hpp"
 
 struct MidiReceiver {
-    utils::Callback<void(const uint8_t* message, size_t size)> receiveMessage =
-        {};
-    utils::Callback<void(const uint8_t* sysexData, size_t size)>
-        receiveSysexChunk = {};
-    utils::Callback<void(const uint8_t* sysexData, size_t size)>
-        receiveSysexEnd = {};
+    utils::Callback<void(sig_MidiMessage message)> receiveMessage = {};
+    utils::Callback<void(const uint8_t* sysexData, size_t size,
+        sig_MidiSysexState state)> receiveSysex = {};
     utils::Callback<bool(size_t numInputBytes, size_t sysexChunkSize)>
         hasRoomToParse = utils::bind<alwaysHasRoom>();
 

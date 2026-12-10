@@ -35,7 +35,6 @@ static MidiReceiver receiverFor(ScriptInput& boundInput) {
     return MidiReceiver{
         utils::bind<&ScriptInput::receiveMessage>(&boundInput),
         utils::bind<&ScriptInput::receiveSysex>(&boundInput),
-        utils::bind<&ScriptInput::receiveSysex>(&boundInput),
         utils::bind<&ScriptInput::hasRoomToParse>(&boundInput)};
 }
 

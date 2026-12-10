@@ -57,8 +57,7 @@ struct MidiPorts {
     static MidiReceiver receiverFor(MidiSplitter& splitter) {
         return MidiReceiver{
             utils::bind<&MidiSplitter::receiveMessage>(&splitter),
-            utils::bind<&MidiSplitter::receiveSysexChunk>(&splitter),
-            utils::bind<&MidiSplitter::receiveSysexEnd>(&splitter),
+            utils::bind<&MidiSplitter::receiveSysex>(&splitter),
             utils::bind<&MidiSplitter::hasRoomToParse>(&splitter)};
     }
 

@@ -6,6 +6,7 @@
 #include <cstddef> // size_t
 #include <cstdint> // uint8_t, UINT8_MAX
 #include "midi_uart_lib.h"
+#include "pico/time.h"
 #include "midi-port.h"
 #include "midi-receiver.h"
 
@@ -46,7 +47,7 @@ struct UARTMidiPort: public MidiPort<sysexBufferSize, readBufferSize> {
         size_t numBytesRead = readBlock();
 
         while (numBytesRead > 0) {
-            this->input.parse(this->readBuffer, numBytesRead);
+            this->input.parse(this->readBuffer, numBytesRead, time_us_32());
 
             numBytesRead = readBlock();
         }

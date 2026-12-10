@@ -5,6 +5,7 @@
 
 #include <cstddef> // size_t
 #include <cstdint> // uint8_t
+#include "signaletic-midi-parser.h"
 #include "midi-merger.h"
 #include "midi-source.h"
 #include "midi-stream.h"
@@ -32,11 +33,13 @@ struct ScriptInput {
         sysex = sysexStream;
     }
 
-    void receiveMessage(const uint8_t* message, size_t size) {
-        script.onMIDI(name, message, size);
+    void receiveMessage(sig_MidiMessage message) {
+        script.onMIDI(name, message.bytes, message.size);
     }
 
-    void receiveSysex(const uint8_t* sysexData, size_t size) {
+    void receiveSysex(const uint8_t* sysexData, size_t size,
+        sig_MidiSysexState state) {
+        (void) state;
         sysex.write(sysexData, size);
     }
 

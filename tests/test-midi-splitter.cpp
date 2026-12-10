@@ -8,6 +8,7 @@
 #include <unity.h>
 #include "midi-receiver.h"
 #include "midi-splitter.h"
+#include "signaletic-midi-parser.h"
 #include "utils/callback.hpp"
 
 #define MAX_RECORDED_BYTES 16
@@ -16,8 +17,8 @@ struct Recording {
     uint8_t bytes[MAX_RECORDED_BYTES];
     size_t numBytes;
     size_t numMessages;
-    size_t numSysexChunks;
-    size_t numSysexEnds;
+    size_t numSysexInProgress;
+    size_t numSysexEnded;
     bool hasRoom = true;
 
     void record(const uint8_t* data, size_t size) {
@@ -26,19 +27,19 @@ struct Recording {
         numBytes += size;
     }
 
-    void recordMessage(const uint8_t* message, size_t size) {
-        record(message, size);
+    void recordMessage(sig_MidiMessage message) {
+        record(message.bytes, message.size);
         numMessages++;
     }
 
-    void recordSysexChunk(const uint8_t* sysexData, size_t size) {
+    void recordSysex(const uint8_t* sysexData, size_t size,
+        sig_MidiSysexState state) {
         record(sysexData, size);
-        numSysexChunks++;
-    }
-
-    void recordSysexEnd(const uint8_t* sysexData, size_t size) {
-        record(sysexData, size);
-        numSysexEnds++;
+        if (state == sig_MidiSysexState_IN_PROGRESS) {
+            numSysexInProgress++;
+        } else if (state == sig_MidiSysexState_ENDED) {
+            numSysexEnded++;
+        }
     }
 
     bool checkRoom(size_t numInputBytes, size_t sysexChunkSize) const {
@@ -55,8 +56,7 @@ MidiSplitter splitter;
 static MidiReceiver receiverFor(Recording& recording) {
     return MidiReceiver{
         utils::bind<&Recording::recordMessage>(&recording),
-        utils::bind<&Recording::recordSysexChunk>(&recording),
-        utils::bind<&Recording::recordSysexEnd>(&recording),
+        utils::bind<&Recording::recordSysex>(&recording),
         utils::bind<&Recording::checkRoom>(&recording)};
 }
 
@@ -76,11 +76,11 @@ void setUp(void) {
 void tearDown(void) {}
 
 void test_MidiSplitter_passesEachMessageToBothReceivers(void) {
-    const uint8_t noteOn[] = {0x90, 0x3C, 0x40};
+    sig_MidiMessage noteOn = {{0x90, 0x3C, 0x40}, 3};
 
-    splitter.receiveMessage(noteOn, sizeof(noteOn));
+    splitter.receiveMessage(noteOn);
 
-    assertEachRecorded(noteOn, sizeof(noteOn));
+    assertEachRecorded(noteOn.bytes, noteOn.size);
     TEST_ASSERT_EQUAL_size_t(1, first.numMessages);
     TEST_ASSERT_EQUAL_size_t(1, second.numMessages);
 }
@@ -89,15 +89,16 @@ void test_MidiSplitter_passesSysexToBothReceivers(void) {
     const uint8_t chunk[] = {0xF0, 0x01, 0x02, 0x03};
     const uint8_t end[] = {0x04, 0xF7};
 
-    splitter.receiveSysexChunk(chunk, sizeof(chunk));
-    splitter.receiveSysexEnd(end, sizeof(end));
+    splitter.receiveSysex(chunk, sizeof(chunk),
+        sig_MidiSysexState_IN_PROGRESS);
+    splitter.receiveSysex(end, sizeof(end), sig_MidiSysexState_ENDED);
 
     const uint8_t sysex[] = {0xF0, 0x01, 0x02, 0x03, 0x04, 0xF7};
     assertEachRecorded(sysex, sizeof(sysex));
-    TEST_ASSERT_EQUAL_size_t(1, first.numSysexChunks);
-    TEST_ASSERT_EQUAL_size_t(1, first.numSysexEnds);
-    TEST_ASSERT_EQUAL_size_t(1, second.numSysexChunks);
-    TEST_ASSERT_EQUAL_size_t(1, second.numSysexEnds);
+    TEST_ASSERT_EQUAL_size_t(1, first.numSysexInProgress);
+    TEST_ASSERT_EQUAL_size_t(1, first.numSysexEnded);
+    TEST_ASSERT_EQUAL_size_t(1, second.numSysexInProgress);
+    TEST_ASSERT_EQUAL_size_t(1, second.numSysexEnded);
 }
 
 void test_MidiSplitter_hasRoomOnlyWhenBothReceiversHaveRoom(void) {

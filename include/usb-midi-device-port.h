@@ -5,18 +5,20 @@
 
 #include <cstddef> // size_t
 #include <cstdint> // uint8_t, uint32_t
+#include "pico/time.h"
 #include "tusb.h"
-#include "signaletic-midi-parser.h"
+#include "midi-input.h"
 #include "midi-port.h"
 #include "midi-receiver.h"
 #include "usb-midi-writer.h"
+#include "utils/callback.hpp"
 
 struct USBMidiDevicePortCallbacks {
-    struct sig_MidiParser* midiParser;
+    utils::Callback<void()> resetInput = {};
 
     // The parser is reset whenever a host configures the device because TinyUSB's RP2350 driver doesn't report unmounts.
     void onMount() {
-        sig_MidiParser_reset(midiParser);
+        resetInput();
     }
 };
 
@@ -50,7 +52,8 @@ struct USBMidiDevicePort: public MidiPort<sysexBufferSize, readBufferSize> {
 
     void init(MidiReceiver midiReceiver) {
         this->input.init(midiReceiver);
-        callbacks.midiParser = &this->input.parser;
+        callbacks.resetInput =
+            utils::bind<&MidiInput<sysexBufferSize>::reset>(&this->input);
     }
 
     void start() {
@@ -70,7 +73,7 @@ struct USBMidiDevicePort: public MidiPort<sysexBufferSize, readBufferSize> {
                 return;
             }
 
-            this->input.parse(this->readBuffer, bytesRead);
+            this->input.parse(this->readBuffer, bytesRead, time_us_32());
         }
     }
 

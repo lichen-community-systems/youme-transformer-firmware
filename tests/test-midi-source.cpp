@@ -7,6 +7,7 @@
 #include "fake-midi-output.h"
 #include "midi-merger.h"
 #include "midi-source.h"
+#include "signaletic-midi-parser.h"
 
 #define SYSEX_CHUNK_SIZE 4
 
@@ -24,9 +25,9 @@ void setUp(void) {
 void tearDown(void) {}
 
 void test_MidiSource_routesMessageToEveryDestination(void) {
-    const uint8_t message[] = {0x90, 0x3C, 0x40};
+    sig_MidiMessage message = {{0x90, 0x3C, 0x40}, 3};
 
-    source.writeMessage(message, sizeof(message));
+    source.writeMessage(message);
 
     ASSERT_OUTPUT(0, 0x90, 0x3C, 0x40);
     ASSERT_OUTPUT(1, 0x90, 0x3C, 0x40);
@@ -36,8 +37,8 @@ void test_MidiSource_routesSysexToEveryDestination(void) {
     const uint8_t chunk[] = {0xF0, 0x01, 0x02, 0x03};
     const uint8_t end[] = {0xF7};
 
-    source.writeSysexChunk(chunk, sizeof(chunk));
-    source.endSysex(end, sizeof(end));
+    source.writeSysex(chunk, sizeof(chunk), sig_MidiSysexState_IN_PROGRESS);
+    source.writeSysex(end, sizeof(end), sig_MidiSysexState_ENDED);
 
     ASSERT_OUTPUT(0, 0xF0, 0x01, 0x02, 0x03, 0xF7);
     ASSERT_OUTPUT(1, 0xF0, 0x01, 0x02, 0x03, 0xF7);
@@ -45,13 +46,13 @@ void test_MidiSource_routesSysexToEveryDestination(void) {
 
 void test_MidiSource_callsOnMessageForEachMessage(void) {
     source.onMessage = utils::bind<hear>();
-    const uint8_t message[] = {0x90, 0x3C, 0x40};
-    const uint8_t clock[] = {0xF8};
+    sig_MidiMessage message = {{0x90, 0x3C, 0x40}, 3};
+    sig_MidiMessage clock = {{0xF8, 0, 0}, 1};
     const uint8_t sysex[] = {0xF0, 0x01, 0xF7};
 
-    source.writeMessage(message, sizeof(message));
-    source.writeMessage(clock, sizeof(clock));
-    source.endSysex(sysex, sizeof(sysex));
+    source.writeMessage(message);
+    source.writeMessage(clock);
+    source.writeSysex(sysex, sizeof(sysex), sig_MidiSysexState_ENDED);
 
     ASSERT_HEARD(0x90, 0x3C, 0x40, 0xF8);
 }
@@ -72,6 +73,15 @@ void test_MidiSource_hasRoomToParseOnlyWhenEveryDestinationHasRoom(void) {
     TEST_ASSERT_TRUE(mergers[0].hasRoom(queueSpace, 4));
 }
 
+void test_MidiSource_endsCutOffSysexAtEveryDestination(void) {
+    const uint8_t cutOff[] = {0xF0, 0x01};
+
+    source.writeSysex(cutOff, sizeof(cutOff), sig_MidiSysexState_CUT_OFF);
+
+    ASSERT_OUTPUT(0, 0xF0, 0x01, 0xF7);
+    ASSERT_OUTPUT(1, 0xF0, 0x01, 0xF7);
+}
+
 int main(void) {
     UNITY_BEGIN();
 
@@ -79,6 +89,7 @@ int main(void) {
     RUN_TEST(test_MidiSource_routesSysexToEveryDestination);
     RUN_TEST(test_MidiSource_callsOnMessageForEachMessage);
     RUN_TEST(test_MidiSource_hasRoomToParseOnlyWhenEveryDestinationHasRoom);
+    RUN_TEST(test_MidiSource_endsCutOffSysexAtEveryDestination);
 
     return UNITY_END();
 }

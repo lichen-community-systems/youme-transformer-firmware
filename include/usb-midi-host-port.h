@@ -5,24 +5,26 @@
 
 #include <cstddef> // size_t
 #include <cstdint> // uint8_t, uint32_t
+#include "pico/time.h"
 #include "pio_usb.h"
 #include "tusb.h"
 #include "class/midi/midi_host.h"
-#include "signaletic-midi-parser.h"
 #include "midi-input.h"
 #include "midi-receiver.h"
 #include "usb-midi-packet.h"
 #include "usb-midi-writer.h"
+#include "utils/callback.hpp"
 
 // TODO: Provide a way for users to map USB devices and cables to parsers.
 #define USB_MIDI_HOST_MAX_CABLES 4
 
 struct USBMidiHostPortCallbacks {
-    struct sig_MidiParser* midiParsers[CFG_TUH_MIDI][USB_MIDI_HOST_MAX_CABLES];
+    utils::Callback<void()>
+        resetInputs[CFG_TUH_MIDI][USB_MIDI_HOST_MAX_CABLES] = {};
 
     void onUnmount(uint8_t device) {
         for (uint8_t cable = 0; cable < USB_MIDI_HOST_MAX_CABLES; cable++) {
-            sig_MidiParser_reset(midiParsers[device][cable]);
+            resetInputs[device][cable]();
         }
     }
 };
@@ -68,8 +70,9 @@ struct USBMidiHostPort {
         for (uint8_t device = 0; device < CFG_TUH_MIDI; device++) {
             for (uint8_t cable = 0; cable < USB_MIDI_HOST_MAX_CABLES; cable++) {
                 inputs[device][cable].init(receivers[device][cable]);
-                callbacks.midiParsers[device][cable] =
-                    &inputs[device][cable].parser;
+                callbacks.resetInputs[device][cable] =
+                    utils::bind<&MidiInput<sysexBufferSize>::reset>(
+                        &inputs[device][cable]);
             }
         }
     }
@@ -114,7 +117,7 @@ struct USBMidiHostPort {
             uint8_t cable = USBMidiPacket::cable(packet);
             if (cable < USB_MIDI_HOST_MAX_CABLES) {
                 inputs[device][cable].parse(packet + 1,
-                    USBMidiPacket::midiSize(packet));
+                    USBMidiPacket::midiSize(packet), time_us_32());
             }
         }
     }

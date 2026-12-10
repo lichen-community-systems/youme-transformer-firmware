@@ -5,6 +5,7 @@
 
 #include <cstddef> // size_t
 #include <cstdint> // uint8_t
+#include "signaletic-midi-parser.h"
 #include "midi-merger.h"
 #include "utils/callback.hpp"
 
@@ -36,27 +37,26 @@ struct MidiSource {
         return true;
     }
 
-    void writeMessage(const uint8_t* message, size_t size) {
+    void writeMessage(sig_MidiMessage message) {
         for (MidiMerger* destination : destinations) {
             if (destination != nullptr) {
-                destination->writeMessage(id, message, size);
+                destination->writeMessage(id, message.bytes, message.size);
             }
         }
 
-        onMessage(message, size);
+        onMessage(message.bytes, message.size);
     }
 
-    void writeSysexChunk(const uint8_t* sysexData, size_t size) {
+    void writeSysex(const uint8_t* sysexData, size_t size,
+        sig_MidiSysexState state) {
         for (MidiMerger* destination : destinations) {
-            if (destination != nullptr) {
+            if (destination == nullptr) {
+                continue;
+            }
+
+            if (state == sig_MidiSysexState_IN_PROGRESS) {
                 destination->writeSysexChunk(id, sysexData, size);
-            }
-        }
-    }
-
-    void endSysex(const uint8_t* sysexData, size_t size) {
-        for (MidiMerger* destination : destinations) {
-            if (destination != nullptr) {
+            } else {
                 destination->endSysex(id, sysexData, size);
             }
         }

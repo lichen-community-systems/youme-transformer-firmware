@@ -5,6 +5,7 @@
 
 #include <cstddef> // size_t
 #include <cstdint> // uint8_t
+#include "signaletic-midi-parser.h"
 #include "midi-receiver.h"
 
 struct MidiSplitter {
@@ -19,19 +20,15 @@ struct MidiSplitter {
         second = secondReceiver;
     }
 
-    void receiveMessage(const uint8_t* message, size_t size) {
-        first.receiveMessage(message, size);
-        second.receiveMessage(message, size);
+    void receiveMessage(sig_MidiMessage message) {
+        first.receiveMessage(message);
+        second.receiveMessage(message);
     }
 
-    void receiveSysexChunk(const uint8_t* sysexData, size_t size) {
-        first.receiveSysexChunk(sysexData, size);
-        second.receiveSysexChunk(sysexData, size);
-    }
-
-    void receiveSysexEnd(const uint8_t* sysexData, size_t size) {
-        first.receiveSysexEnd(sysexData, size);
-        second.receiveSysexEnd(sysexData, size);
+    void receiveSysex(const uint8_t* sysexData, size_t size,
+        sig_MidiSysexState state) {
+        first.receiveSysex(sysexData, size, state);
+        second.receiveSysex(sysexData, size, state);
     }
 
     bool hasRoomToParse(size_t numInputBytes, size_t sysexChunkSize) const {

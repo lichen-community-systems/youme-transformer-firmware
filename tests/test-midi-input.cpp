@@ -4,6 +4,7 @@
 #include <cstdint> // uint8_t
 #include <cstring> // size_t, memcpy
 #include <unity.h>
+#include "signaletic-midi-parser.h"
 #include "midi-input.h"
 #include "midi-receiver.h"
 #include "utils/callback.hpp"
@@ -14,8 +15,9 @@
 
 enum EventKind {
     MESSAGE,
-    SYSEX_CHUNK,
-    SYSEX_END
+    SYSEX_IN_PROGRESS,
+    SYSEX_ENDED,
+    SYSEX_CUT_OFF
 };
 
 struct Event {
@@ -50,16 +52,24 @@ static void record(EventKind kind, const uint8_t* bytes, size_t size) {
     recording.numEvents++;
 }
 
-static void recordMessage(const uint8_t* message, size_t size) {
-    record(MESSAGE, message, size);
+static void recordMessage(sig_MidiMessage message) {
+    record(MESSAGE, message.bytes, message.size);
 }
 
-static void recordSysexChunk(const uint8_t* sysexData, size_t size) {
-    record(SYSEX_CHUNK, sysexData, size);
+static EventKind sysexKind(sig_MidiSysexState state) {
+    switch (state) {
+        case sig_MidiSysexState_IN_PROGRESS:
+            return SYSEX_IN_PROGRESS;
+        case sig_MidiSysexState_ENDED:
+            return SYSEX_ENDED;
+        default:
+            return SYSEX_CUT_OFF;
+    }
 }
 
-static void recordSysexEnd(const uint8_t* sysexData, size_t size) {
-    record(SYSEX_END, sysexData, size);
+static void recordSysex(const uint8_t* sysexData, size_t size,
+    sig_MidiSysexState state) {
+    record(sysexKind(state), sysexData, size);
 }
 
 static bool checkRoom(size_t numInputBytes, size_t sysexChunkSize) {
@@ -80,7 +90,7 @@ static void assertEvent(size_t index, EventKind kind, const uint8_t* bytes,
 
 #define PARSE(...) do { \
     const uint8_t bytes[] = {__VA_ARGS__}; \
-    input.parse(bytes, sizeof(bytes)); \
+    input.parse(bytes, sizeof(bytes), 0); \
 } while (0)
 
 #define ASSERT_EVENT(index, kind, ...) do { \
@@ -92,8 +102,7 @@ void setUp(void) {
     recording = Recording{};
     roomCheck = RoomCheck{};
     input.init(MidiReceiver{utils::bind<recordMessage>(),
-        utils::bind<recordSysexChunk>(), utils::bind<recordSysexEnd>(),
-        utils::bind<checkRoom>()});
+        utils::bind<recordSysex>(), utils::bind<checkRoom>()});
 }
 
 void tearDown(void) {}
@@ -109,8 +118,8 @@ void test_MidiInput_passesSysexInChunksOfItsBufferSize(void) {
     PARSE(0xF0, 0x01, 0x02, 0x03, 0x04, 0xF7);
 
     TEST_ASSERT_EQUAL_size_t(2, recording.numEvents);
-    ASSERT_EVENT(0, SYSEX_CHUNK, 0xF0, 0x01, 0x02, 0x03);
-    ASSERT_EVENT(1, SYSEX_END, 0x04, 0xF7);
+    ASSERT_EVENT(0, SYSEX_IN_PROGRESS, 0xF0, 0x01, 0x02, 0x03);
+    ASSERT_EVENT(1, SYSEX_ENDED, 0x04, 0xF7);
 }
 
 void test_MidiInput_asksReceiverForRoomWithItsBufferSize(void) {
@@ -125,13 +134,13 @@ void test_MidiInput_asksReceiverForRoomWithItsBufferSize(void) {
     TEST_ASSERT_TRUE(input.hasRoomToParse(3));
 }
 
-void test_MidiInput_resetEndsSysexMessage(void) {
+void test_MidiInput_resetCutsOffSysexMessage(void) {
     PARSE(0xF0, 0x01);
 
     input.reset();
 
     TEST_ASSERT_EQUAL_size_t(1, recording.numEvents);
-    ASSERT_EVENT(0, SYSEX_END, 0xF0, 0x01);
+    ASSERT_EVENT(0, SYSEX_CUT_OFF, 0xF0, 0x01);
 }
 
 void test_MidiInput_discardsEventsThatItsReceiverDoesNotReceive(void) {
@@ -140,7 +149,7 @@ void test_MidiInput_discardsEventsThatItsReceiverDoesNotReceive(void) {
 
     const uint8_t bytes[] = {0x90, 0x3C, 0x40, 0xF0, 0x01, 0x02, 0x03, 0x04,
         0xF7};
-    messagesOnly.parse(bytes, sizeof(bytes));
+    messagesOnly.parse(bytes, sizeof(bytes), 0);
 
     TEST_ASSERT_EQUAL_size_t(1, recording.numEvents);
     ASSERT_EVENT(0, MESSAGE, 0x90, 0x3C, 0x40);
@@ -153,15 +162,24 @@ void test_MidiInput_hasRoomWhenItsReceiverDoesNotCheck(void) {
     TEST_ASSERT_TRUE(unchecked.hasRoomToParse(3));
 }
 
+void test_MidiInput_statusByteCutsOffSysexMessage(void) {
+    PARSE(0xF0, 0x01, 0x90, 0x3C, 0x40);
+
+    TEST_ASSERT_EQUAL_size_t(2, recording.numEvents);
+    ASSERT_EVENT(0, SYSEX_CUT_OFF, 0xF0, 0x01);
+    ASSERT_EVENT(1, MESSAGE, 0x90, 0x3C, 0x40);
+}
+
 int main(void) {
     UNITY_BEGIN();
 
     RUN_TEST(test_MidiInput_passesParsedMessagesToReceiver);
     RUN_TEST(test_MidiInput_passesSysexInChunksOfItsBufferSize);
     RUN_TEST(test_MidiInput_asksReceiverForRoomWithItsBufferSize);
-    RUN_TEST(test_MidiInput_resetEndsSysexMessage);
+    RUN_TEST(test_MidiInput_resetCutsOffSysexMessage);
     RUN_TEST(test_MidiInput_discardsEventsThatItsReceiverDoesNotReceive);
     RUN_TEST(test_MidiInput_hasRoomWhenItsReceiverDoesNotCheck);
+    RUN_TEST(test_MidiInput_statusByteCutsOffSysexMessage);
 
     return UNITY_END();
 }

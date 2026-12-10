@@ -12,5 +12,5 @@ MidiInput<SYSEX_CHUNK_SIZE> input;
 
 #define FEED(...) do { \
     const uint8_t bytes[] = {__VA_ARGS__}; \
-    input.parse(bytes, sizeof(bytes)); \
+    input.parse(bytes, sizeof(bytes), 0); \
 } while (0)

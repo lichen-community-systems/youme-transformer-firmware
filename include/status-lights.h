@@ -3,7 +3,6 @@
 
 #pragma once
 
-#include <cstddef> // size_t
 #include <cstdint> // uint8_t, uint64_t
 #include "signaletic-midi-parser.h"
 #include "led.h"
@@ -27,10 +26,10 @@ struct StatusLights {
         noteLED.start();
     }
 
-    void showNotes(const uint8_t* message, size_t size) {
-        if (sig_MidiParser_isNoteOn(message, size)) {
+    void showNotes(sig_MidiMessage message) {
+        if (sig_MidiParser_isNoteOn(message.bytes, message.size)) {
             noteLED.on();
-        } else if (sig_MidiParser_isNoteOff(message, size)) {
+        } else if (sig_MidiParser_isNoteOff(message.bytes, message.size)) {
             noteLED.off();
         }
     }
