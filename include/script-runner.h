@@ -7,6 +7,7 @@
 #include "utils/callback.hpp"
 
 struct ScriptRunner {
+    // Micro QuickJS requires the source to be followed by a NUL byte.
     utils::Callback<bool(const char* source, size_t size, const char* name)>
         run;
 };

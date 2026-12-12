@@ -4,6 +4,7 @@
 #include <cstddef> // size_t
 #include <cstdint> // uint8_t
 #include <unity.h>
+#include "assert-enum.h"
 #include "seven-bit-packing.h"
 #include "utils/result.hpp"
 
@@ -12,7 +13,7 @@ static void assertRejected(const uint8_t* packed, size_t size, uint8_t* data,
     utils::Result<size_t, SevenBitPacking::UnpackStatus> result =
         SevenBitPacking::unpack(packed, size, data, maxSize);
     TEST_ASSERT_FALSE(result.value.has_value());
-    TEST_ASSERT_TRUE(result.status == expected);
+    ASSERT_EQUAL_ENUM(expected, result.status);
 }
 
 void setUp(void) {}
@@ -53,7 +54,7 @@ void test_SevenBitPacking_unpacksGroups(void) {
 
     const uint8_t expected[] = {0x80, 0x01, 0xFF, 0x7F, 0x00, 0x81, 0x40, 0x88,
         0x09};
-    TEST_ASSERT_TRUE(size.status == SevenBitPacking::UnpackStatus::Ok);
+    ASSERT_EQUAL_ENUM(SevenBitPacking::UnpackStatus::Ok, size.status);
     TEST_ASSERT_EQUAL_size_t(sizeof(expected), size.value.value_or(0));
     TEST_ASSERT_EQUAL_HEX8_ARRAY(expected, data, sizeof(expected));
 }

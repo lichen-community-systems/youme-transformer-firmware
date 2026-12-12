@@ -57,15 +57,15 @@ struct ScriptHost {
 
     void init(Clock clock, Console& console, ScriptOutputs outputs,
         MidiStream replies) {
-        engine.init(clock, outputs,
-            ScriptConsole{utils::bind<&Console::write>(&console)});
+        ScriptConsole scriptConsole{utils::bind<&Console::write>(&console)};
+        engine.init(clock, outputs, scriptConsole);
         flash.init();
         groupedFlash.init(&flash);
         storedScript.init(ScriptPartitionReader{
             utils::bind<&Storage::read>(&storage),
             utils::bind<&ScriptHost::hasDamagedNewerRecord>(this)});
         ScriptRunner runner{utils::bind<&ScriptHost::runScript>(this)};
-        startup.init(storedScript, runner, console,
+        startup.init(storedScript, runner, scriptConsole,
             std::string_view(BUILT_IN_SCRIPT, sizeof(BUILT_IN_SCRIPT) - 1),
             BUILT_IN_SCRIPT_NAME);
         loader.init(storedScript,

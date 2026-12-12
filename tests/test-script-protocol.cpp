@@ -4,6 +4,7 @@
 #include <cstddef> // size_t
 #include <cstdint> // uint8_t
 #include <unity.h>
+#include "assert-enum.h"
 #include "script-protocol.h"
 #include "utils/result.hpp"
 
@@ -35,7 +36,7 @@ static void assertIgnored(const uint8_t* message, size_t size,
     utils::Result<ScriptProtocol::Message, ScriptProtocol::ReadStatus> result =
         read(message, size);
     TEST_ASSERT_FALSE(result.value.has_value());
-    TEST_ASSERT_TRUE(result.status == expected);
+    ASSERT_EQUAL_ENUM(expected, result.status);
 }
 
 void test_ScriptProtocol_readsMessage(void) {
@@ -46,7 +47,7 @@ void test_ScriptProtocol_readsMessage(void) {
     utils::Result<ScriptProtocol::Message, ScriptProtocol::ReadStatus> result =
         ScriptProtocol::readMessage(message, sizeof(message), payload);
 
-    TEST_ASSERT_TRUE(result.status == ScriptProtocol::ReadStatus::Ok);
+    ASSERT_EQUAL_ENUM(ScriptProtocol::ReadStatus::Ok, result.status);
     TEST_ASSERT_TRUE(result.value.has_value());
     TEST_ASSERT_EQUAL_HEX8(ScriptProtocol::DATA, result.value->command);
     TEST_ASSERT_EQUAL_size_t(1, result.value->payloadSize);
@@ -57,16 +58,19 @@ void test_ScriptProtocol_ignoresMessagesForOtherDevices(void) {
     const uint8_t otherManufacturer[] = {0xF0, 0x7E, 0x59, 0x4D, 0x01, 0x01,
         0xF7};
     const uint8_t otherDevice[] = {0xF0, 0x7D, 0x00, 0x00, 0x01, 0x01, 0xF7};
+    const uint8_t withoutStart[] = {0x00, 0x7D, 0x59, 0x4D, 0x01, 0x01, 0xF7};
 
     assertIgnored(otherManufacturer, sizeof(otherManufacturer),
         ScriptProtocol::ReadStatus::NotForThisDevice);
     assertIgnored(otherDevice, sizeof(otherDevice),
         ScriptProtocol::ReadStatus::NotForThisDevice);
+    assertIgnored(withoutStart, sizeof(withoutStart),
+        ScriptProtocol::ReadStatus::NotForThisDevice);
 }
 
 void test_ScriptProtocol_ignoresIncompleteMessages(void) {
     const uint8_t withoutCommand[] = {0xF0, 0x7D, 0x59, 0x4D, 0x01, 0xF7};
-    const uint8_t withoutEnd[] = {0xF0, 0x7D, 0x59, 0x4D, 0x01, 0x01};
+    const uint8_t withoutEnd[] = {0xF0, 0x7D, 0x59, 0x4D, 0x01, 0x01, 0x00};
     const uint8_t shortHeader[] = {0xF0, 0x7D, 0xF7};
 
     assertIgnored(withoutCommand, sizeof(withoutCommand),
@@ -83,8 +87,8 @@ void test_ScriptProtocol_reportsOtherVersionsAsUnsupported(void) {
     utils::Result<ScriptProtocol::Message, ScriptProtocol::ReadStatus> result =
         read(message, sizeof(message));
 
-    TEST_ASSERT_TRUE(result.status ==
-        ScriptProtocol::ReadStatus::UnsupportedVersion);
+    ASSERT_EQUAL_ENUM(ScriptProtocol::ReadStatus::UnsupportedVersion,
+        result.status);
     TEST_ASSERT_TRUE(result.value.has_value());
     TEST_ASSERT_EQUAL_HEX8(ScriptProtocol::BEGIN, result.value->command);
 }
@@ -95,8 +99,8 @@ void test_ScriptProtocol_reportsInvalidPayloadsAsUnsupported(void) {
     utils::Result<ScriptProtocol::Message, ScriptProtocol::ReadStatus> result =
         read(message, sizeof(message));
 
-    TEST_ASSERT_TRUE(result.status ==
-        ScriptProtocol::ReadStatus::InvalidPayload);
+    ASSERT_EQUAL_ENUM(ScriptProtocol::ReadStatus::InvalidPayload,
+        result.status);
     TEST_ASSERT_TRUE(result.value.has_value());
     TEST_ASSERT_EQUAL_HEX8(ScriptProtocol::BEGIN, result.value->command);
 }

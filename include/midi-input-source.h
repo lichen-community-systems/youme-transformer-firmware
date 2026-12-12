@@ -18,7 +18,6 @@ struct MidiInputSource {
         source = config;
         receiver = MidiReceiver{
             utils::bind<&MidiSource::writeMessage>(&source),
-            utils::bind<&MidiSource::writeSysex>(&source),
-            utils::bind<&MidiSource::hasRoomToParse>(&source)};
+            utils::bind<&MidiSource::writeSysex>(&source)};
     }
 };

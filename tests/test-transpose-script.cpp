@@ -1,64 +1,13 @@
 // Copyright 2026 Lichen Community Systems Worker Cooperative Canada
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <cstdint> // uint8_t, uint64_t
-#include <cstring> // size_t, strlen
 #include <unity.h>
-#include "clock.h"
-#include "js-engine.h"
-#include "js-log.h"
-#include "js-midi.h"
-#include "js-stdlib.h"
+#include "script-fixture.h"
 #include "transpose-script.h"
 
-#define RECEIVE(input, ...) do { \
-    const uint8_t bytes[] = {__VA_ARGS__}; \
-    receive(input, bytes, sizeof(bytes)); \
-} while (0)
-
-JSEngine<65536> js;
-
-static uint64_t readStoppedClock(void) {
-    return 0;
-}
-
-static void evalScript(const char* src) {
-    JSValue result = js.eval(src, strlen(src));
-    TEST_ASSERT_FALSE_MESSAGE(JS_IsException(result), jsLog_text());
-}
-
-static void receive(const char* input, const uint8_t* bytes, size_t size) {
-    JSValue args[] = {
-        JSMidi::messageEvent(js.ctx, bytes, size, 0, input)
-    };
-
-    JSValue result = js.applyFn("onMIDI", args);
-    TEST_ASSERT_FALSE_MESSAGE(JS_IsException(result), jsLog_text());
-}
-
-static void assertSent(const char* expected) {
-    evalScript("globalThis.result = sent.join('; ');");
-    JSValue value = JS_GetPropertyStr(js.ctx, JS_GetGlobalObject(js.ctx),
-        "result");
-    JSCStringBuf buf;
-    const char* actual = JS_ToCString(js.ctx, value, &buf);
-    TEST_ASSERT_NOT_NULL(actual);
-    TEST_ASSERT_EQUAL_STRING(expected, actual);
-}
-
 void setUp(void) {
-    jsLog_clear();
-    js.init(Clock{utils::bind<readStoppedClock>()});
-    evalScript("var sent = [];"
-        "function fakeOutput(name) { return { send: function (data) {"
-        "var bytes = []; for (var i = 0; i < data.length; i++) {"
-        "bytes.push(data[i]); } sent.push(name + ' ' + bytes.join(','));"
-        "} }; }"
-        "var midiOutputs = { trs: fakeOutput('trs'),"
-        "usbDevice: fakeOutput('usbDevice'), usbHost: fakeOutput('usbHost') };");
-    JSValue result = js.eval(TRANSPOSE_SCRIPT, sizeof(TRANSPOSE_SCRIPT) - 1,
+    loadScript(TRANSPOSE_SCRIPT, sizeof(TRANSPOSE_SCRIPT) - 1,
         TRANSPOSE_SCRIPT_NAME);
-    TEST_ASSERT_FALSE_MESSAGE(JS_IsException(result), jsLog_text());
 }
 
 void tearDown(void) {}

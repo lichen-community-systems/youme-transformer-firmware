@@ -20,6 +20,12 @@ Run the host tests. The script passes its arguments to `ctest`, and `-V` prints 
 ./run-tests.sh
 ```
 
+[Measure the host test coverage](README.md#measure-the-host-tests-coverage):
+
+```sh
+./measure-coverage.sh
+```
+
 Compile the firmware. The script passes its arguments to CMake: `-DCMAKE_BUILD_TYPE=Release` selects a release build, `-DPICO_DEOPTIMIZED_DEBUG=1` selects an unoptimized debug build, and `-DBUILT_IN_SCRIPT=path/to/script.js` selects the script that the build compiles into the firmware, which is described in [The Built-in Script](README.md#the-built-in-script). The CMake build also regenerates the Micro QuickJS headers, which is described in [Generating the Micro QuickJS Headers](README.md#generating-the-micro-quickjs-headers).
 
 ```sh

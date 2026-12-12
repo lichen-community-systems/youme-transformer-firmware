@@ -1,20 +1,15 @@
 // Copyright 2026 Lichen Community Systems Worker Cooperative Canada
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <cstdint> // uint32_t, uint64_t, uint8_t
+#include <cstdint> // uint32_t, uint8_t
 #include <cstring> // strlen
 #include <unity.h>
 #include "clock.h"
-#include "js-engine.h"
+#include "js-fixture.h"
 #include "js-log.h"
 #include "js-stdlib.h"
 #include "js-values.h"
-
-JSEngine<65536> js;
-
-static uint64_t readStoppedClock(void) {
-    return 0;
-}
+#include "utils/callback.hpp"
 
 void setUp(void) {
     jsLog_clear();
@@ -22,11 +17,6 @@ void setUp(void) {
 }
 
 void tearDown(void) {}
-
-static void evalScript(const char* src) {
-    JSValue result = js.eval(src, strlen(src));
-    TEST_ASSERT_FALSE_MESSAGE(JS_IsException(result), jsLog_text());
-}
 
 static void setGlobal(const char* name, JSValue value) {
     TEST_ASSERT_FALSE(JS_IsException(value));
@@ -57,14 +47,6 @@ static bool setPropertyOfNewGlobalObject(const char* key, JSValue value) {
 
 static uint32_t arrayLength(const char* src) {
     return JSValues::arrayLength(js.ctx, valueOf(src));
-}
-
-static void assertGlobalString(const char* name, const char* expected) {
-    JSValue value = JS_GetPropertyStr(js.ctx, JS_GetGlobalObject(js.ctx), name);
-    JSCStringBuf buf;
-    const char* actual = JS_ToCString(js.ctx, value, &buf);
-    TEST_ASSERT_NOT_NULL(actual);
-    TEST_ASSERT_EQUAL_STRING(expected, actual);
 }
 
 void test_JSValues_newUint8ArrayCopiesBytes(void) {

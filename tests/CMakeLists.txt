@@ -32,6 +32,18 @@ if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
     list(APPEND MQUICKJS_COMPILE_OPTIONS -fsanitize=address)
 endif()
 
+option(COVERAGE "Record the host test coverage for llvm-cov" OFF)
+if(COVERAGE)
+    if(NOT CMAKE_C_COMPILER_ID MATCHES "Clang" OR
+        NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        message(FATAL_ERROR "The coverage build needs clang. Run ./measure-coverage.sh in the Nix development shell.")
+    endif()
+
+    list(APPEND TEST_COMPILE_OPTIONS
+        -fprofile-instr-generate -fcoverage-mapping)
+    list(APPEND TEST_LINK_OPTIONS -fprofile-instr-generate)
+endif()
+
 # Use the standard library from Micro QuickJS' mqjs REPL because the firmware's src/js-stdlib.c calls TinyUSB and the Pico SDK, which won't work on the host.
 add_executable(mqjs-stdlib-generator
     ${MQUICKJS_DIR}/mqjs_stdlib.c

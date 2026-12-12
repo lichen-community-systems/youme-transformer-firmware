@@ -1,39 +1,18 @@
 // Copyright 2026 Lichen Community Systems Worker Cooperative Canada
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <cstdint> // uint8_t, uint32_t, uint64_t
+#include <cstdint> // uint32_t
 #include <cstdio> // snprintf
-#include <cstring> // size_t, strlen, strstr
+#include <cstring> // strlen, strstr
 #include <unity.h>
-#include "clock.h"
-#include "js-engine.h"
 #include "js-log.h"
-#include "js-midi.h"
-#include "js-stdlib.h"
 #include "microtoner-script.h"
-
-#define RECEIVE(input, ...) do { \
-    const uint8_t bytes[] = {__VA_ARGS__}; \
-    receive(input, bytes, sizeof(bytes)); \
-} while (0)
-
-JSEngine<65536> js;
-
-static uint64_t readStoppedClock(void) {
-    return 0;
-}
-
-static void evalScript(const char* src) {
-    JSValue result = js.eval(src, strlen(src));
-    TEST_ASSERT_FALSE_MESSAGE(JS_IsException(result), jsLog_text());
-}
+#include "script-fixture.h"
 
 static void configure(uint32_t notesPerOctave, bool multitimbral) {
     char src[256];
-    snprintf(src, sizeof(src), "configure({notesPerOctave: %u, "
-        "pitchBendRange: 2, centralInputNote: 60, centralOutputNote: 60, "
-        "multitimbral: %s});", (unsigned int) notesPerOctave,
-        multitimbral ? "true" : "false");
+    snprintf(src, sizeof(src), "configure(settings(%u, 2, %s));",
+        (unsigned int) notesPerOctave, multitimbral ? "true" : "false");
     evalScript(src);
 }
 
@@ -46,42 +25,13 @@ static void assertConfigureFails(const char* settings, const char* message) {
     TEST_ASSERT_NOT_NULL_MESSAGE(strstr(jsLog_text(), message), jsLog_text());
 }
 
-static void receive(const char* input, const uint8_t* bytes, size_t size) {
-    JSValue args[] = {
-        JSMidi::messageEvent(js.ctx, bytes, size, 0, input)
-    };
-
-    JSValue result = js.applyFn("onMIDI", args);
-    TEST_ASSERT_FALSE_MESSAGE(JS_IsException(result), jsLog_text());
-}
-
-static void clearSent(void) {
-    evalScript("sent = [];");
-}
-
-static void assertSent(const char* expected) {
-    evalScript("globalThis.result = sent.join('; ');");
-    JSValue value = JS_GetPropertyStr(js.ctx, JS_GetGlobalObject(js.ctx),
-        "result");
-    JSCStringBuf buf;
-    const char* actual = JS_ToCString(js.ctx, value, &buf);
-    TEST_ASSERT_NOT_NULL(actual);
-    TEST_ASSERT_EQUAL_STRING(expected, actual);
-}
-
 void setUp(void) {
-    jsLog_clear();
-    js.init(Clock{utils::bind<readStoppedClock>()});
-    evalScript("var sent = [];"
-        "function fakeOutput(name) { return { send: function (data) {"
-        "var bytes = []; for (var i = 0; i < data.length; i++) {"
-        "bytes.push(data[i]); } sent.push(name + ' ' + bytes.join(','));"
-        "} }; }"
-        "var midiOutputs = { trs: fakeOutput('trs'),"
-        "usbDevice: fakeOutput('usbDevice'), usbHost: fakeOutput('usbHost') };");
-    JSValue result = js.eval(MICROTONER_SCRIPT, sizeof(MICROTONER_SCRIPT) - 1,
+    loadScript(MICROTONER_SCRIPT, sizeof(MICROTONER_SCRIPT) - 1,
         MICROTONER_SCRIPT_NAME);
-    TEST_ASSERT_FALSE_MESSAGE(JS_IsException(result), jsLog_text());
+    evalScript("function settings(notesPerOctave, pitchBendRange, "
+        "multitimbral) { return {notesPerOctave: notesPerOctave, "
+        "pitchBendRange: pitchBendRange, centralInputNote: 60, "
+        "centralOutputNote: 60, multitimbral: multitimbral}; }");
 }
 
 void tearDown(void) {}
@@ -213,24 +163,19 @@ void test_microtoner_retunesNotesFromEveryInput(void) {
 }
 
 void test_microtoner_rejectsMultitimbralTuningsThatNeedMoreThan16Channels(void) {
-    assertConfigureFails("{notesPerOctave: 19, pitchBendRange: 2, "
-        "centralInputNote: 60, centralOutputNote: 60, multitimbral: true}",
-        "Multitimbral mode needs 19 channels for 19 notes per octave, "
-        "but MIDI has 16.");
+    assertConfigureFails("settings(19, 2, true)", "Multitimbral mode needs "
+        "19 channels for 19 notes per octave, but MIDI has 16.");
 }
 
 void test_microtoner_rejectsPitchBendRangesBelowOneSemitone(void) {
-    assertConfigureFails("{notesPerOctave: 24, pitchBendRange: 0.5, "
-        "centralInputNote: 60, centralOutputNote: 60, multitimbral: false}",
+    assertConfigureFails("settings(24, 0.5, false)",
         "pitchBendRange must be at least 1 semitone.");
 }
 
 void test_microtoner_rejectsNotesPerOctaveThatAreNotPositiveIntegers(void) {
-    assertConfigureFails("{notesPerOctave: 0, pitchBendRange: 2, "
-        "centralInputNote: 60, centralOutputNote: 60, multitimbral: false}",
+    assertConfigureFails("settings(0, 2, false)",
         "notesPerOctave must be a positive integer.");
-    assertConfigureFails("{notesPerOctave: 5.5, pitchBendRange: 2, "
-        "centralInputNote: 60, centralOutputNote: 60, multitimbral: false}",
+    assertConfigureFails("settings(5.5, 2, false)",
         "notesPerOctave must be a positive integer.");
 }
 

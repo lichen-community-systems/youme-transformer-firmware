@@ -9,7 +9,6 @@
 #include "midi-merger.h"
 #include "midi-output.h"
 #include "midi-receiver.h"
-#include "midi-source.h"
 #include "midi-splitter.h"
 #include "uart-midi-port.h"
 #include "usb-midi-device-port.h"
@@ -23,11 +22,11 @@ struct MidiPorts {
 
     static_assert(SYSEX_BUFFER_SIZE + 1 <= MidiMerger::MAX_ENTRY_LENGTH,
         "A merger entry must be large enough to fit a SysEx chunk and an End of Exclusive message.");
-    static_assert(MidiSource::queueSpaceNeededToParse(
+    static_assert(MidiMerger::queueSpaceNeededToParse(
         USB_DEVICE_READ_BUFFER_SIZE, SYSEX_BUFFER_SIZE) <=
         MidiMerger::QUEUE_SIZE,
         "A merger queue must be large enough for the MIDI parsed from a full USB device read buffer.");
-    static_assert(MidiSource::queueSpaceNeededToParse(
+    static_assert(MidiMerger::queueSpaceNeededToParse(
         USBMidiPacket::MAX_MIDI_SIZE, SYSEX_BUFFER_SIZE) <=
         MidiMerger::QUEUE_SIZE,
         "A merger queue must be large enough to fit the MIDI data contained in a USB MIDI packet.");

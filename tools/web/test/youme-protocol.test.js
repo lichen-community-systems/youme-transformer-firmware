@@ -45,8 +45,8 @@ test("buildMessage wraps a command and its packed payload", () => {
 
 test("readMessage returns a message's command and unpacked payload", () => {
     assert.deepEqual(
-        readMessage(Uint8Array.of(0xF0, 0x7D, 0x59, 0x4D, 0x01, 0x03, 0x00, 0x04, 0xF7)),
-        {command: Command.END, payload: Uint8Array.of(0x04)});
+        readMessage(Uint8Array.of(0xF0, 0x7D, 0x59, 0x4D, 0x01, 0x03, 0x00, 0x00, 0xF7)),
+        {command: Command.END, payload: Uint8Array.of(0x00)});
 });
 
 test("readMessage rejects messages that the board didn't send", () => {
@@ -61,11 +61,16 @@ test("readMessage rejects messages that the board didn't send", () => {
     }
 });
 
-test("ScriptUpload begins with the source's length", () => {
+test("ScriptUpload sends the length, the source, and its checksum", () => {
     const upload = new ScriptUpload(SOURCE);
 
     assert.deepEqual(upload.nextRequest(),
         Uint8Array.of(0xF0, 0x7D, 0x59, 0x4D, 0x01, 0x01, 0x00, 0x06, 0x00, 0x00, 0x00, 0xF7));
+    assert.deepEqual(upload.nextRequest(),
+        Uint8Array.of(0xF0, 0x7D, 0x59, 0x4D, 0x01, 0x02, 0x00, 0x76, 0x61, 0x72, 0x20, 0x61, 0x3B, 0xF7));
+    assert.deepEqual(upload.nextRequest(),
+        Uint8Array.of(0xF0, 0x7D, 0x59, 0x4D, 0x01, 0x03, 0x0B, 0x37, 0x0C, 0x7D, 0x7C, 0xF7));
+    assert.equal(upload.nextRequest(), null);
 });
 
 test("ScriptUpload sends the source in data requests of up to 256 bytes", () => {
@@ -77,16 +82,6 @@ test("ScriptUpload sends the source in data requests of up to 256 bytes", () => 
         {command: Command.DATA, payload: source.subarray(0, 256)});
     assert.deepEqual(readMessage(upload.nextRequest()),
         {command: Command.DATA, payload: source.subarray(256)});
-});
-
-test("ScriptUpload ends with the source's checksum", () => {
-    const upload = new ScriptUpload(SOURCE);
-    upload.nextRequest();
-    upload.nextRequest();
-
-    assert.deepEqual(upload.nextRequest(),
-        Uint8Array.of(0xF0, 0x7D, 0x59, 0x4D, 0x01, 0x03, 0x0B, 0x37, 0x0C, 0x7D, 0x7C, 0xF7));
-    assert.equal(upload.nextRequest(), null);
 });
 
 test("ScriptUpload sends no data for an empty source", () => {

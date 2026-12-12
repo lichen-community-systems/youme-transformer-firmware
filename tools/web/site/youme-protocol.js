@@ -124,7 +124,7 @@ export class ScriptUpload {
                 return buildMessage(Command.BEGIN, uint32Bytes(this.source.length));
             case Stage.DATA:
                 this.lastCommand = Command.DATA;
-                return this.takeData();
+                return this.extractData();
             case Stage.END:
                 this.stage = Stage.DONE;
                 this.lastCommand = Command.END;
@@ -134,7 +134,7 @@ export class ScriptUpload {
         }
     }
 
-    takeData() {
+    extractData() {
         const data = this.source.subarray(this.numSourceBytesSent,
             this.numSourceBytesSent + MAX_PAYLOAD_SIZE);
         this.numSourceBytesSent += data.length;

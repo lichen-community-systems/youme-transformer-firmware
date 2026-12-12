@@ -1,41 +1,23 @@
 // Copyright 2026 Lichen Community Systems Worker Cooperative Canada
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <cstddef> // size_t
-#include <cstdint> // uint8_t
-#include <cstring> // memset
 #include <unity.h>
+#include "fake-output-pins.h"
 #include "signaletic-midi-parser.h"
-#include "output-pins.h"
 #include "script-startup.h"
 #include "status-lights.h"
-#include "utils/callback.hpp"
 
 #define MAIN_PIN 25
 #define NOTE_PIN 24
 
-struct FakePins {
-    bool isConfigured[32];
-    bool isHigh[32];
-};
-
-FakePins fakePins;
+FakeOutputPins fakePins;
 StatusLights lights;
 
-static void configureFakePin(uint8_t pin) {
-    fakePins.isConfigured[pin] = true;
-}
-
-static void writeFakePin(uint8_t pin, bool isHigh) {
-    fakePins.isHigh[pin] = isHigh;
-}
-
 void setUp(void) {
-    memset(&fakePins, 0, sizeof(fakePins));
+    fakePins = FakeOutputPins{};
     fakePins.isHigh[MAIN_PIN] = true;
     fakePins.isHigh[NOTE_PIN] = true;
-    lights.init(OutputPins{utils::bind<configureFakePin>(),
-        utils::bind<writeFakePin>()}, MAIN_PIN, NOTE_PIN);
+    lights.init(fakePins.pins(), MAIN_PIN, NOTE_PIN);
 }
 
 void tearDown(void) {}

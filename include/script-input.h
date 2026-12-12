@@ -7,7 +7,6 @@
 #include <cstdint> // uint8_t
 #include "signaletic-midi-parser.h"
 #include "midi-merger.h"
-#include "midi-source.h"
 #include "midi-stream.h"
 #include "script.h"
 
@@ -44,11 +43,9 @@ struct ScriptInput {
     }
 
     bool hasRoomToParse(size_t numInputBytes, size_t sysexChunkSize) const {
-        size_t queueSpace = MidiSource::queueSpaceNeededToParse(numInputBytes,
-            sysexChunkSize);
         for (const MidiMerger* output : outputs) {
             if (output != nullptr &&
-                !output->hasRoom(queueSpace, numInputBytes)) {
+                !output->hasRoomToParse(numInputBytes, sysexChunkSize)) {
                 return false;
             }
         }

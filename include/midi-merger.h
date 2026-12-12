@@ -114,22 +114,23 @@ struct MidiMerger {
             return false;
         }
 
-        void moveEntriesFrom(Queue& other, uint8_t source) {
+        [[nodiscard]] Queue extractEntriesFrom(uint8_t source) {
+            Queue extracted = {};
             size_t offset = 0;
-            while (offset < other.size) {
-                const uint8_t* entry = other.bytes + offset;
+            while (offset < size) {
+                const uint8_t* entry = bytes + offset;
+                size_t entrySize = ENTRY_HEADER_SIZE + entry[2];
                 if (entry[0] != source) {
-                    offset += ENTRY_HEADER_SIZE + entry[2];
+                    offset += entrySize;
                     continue;
                 }
 
-                if (!push(entry[0], (EntryKind) entry[1],
-                    entry + ENTRY_HEADER_SIZE, entry[2])) {
-                    return;
-                }
-
-                other.removeAt(offset);
+                memcpy(extracted.bytes + extracted.size, entry, entrySize);
+                extracted.size += entrySize;
+                removeAt(offset);
             }
+
+            return extracted;
         }
     };
 
@@ -144,10 +145,21 @@ struct MidiMerger {
     uint8_t discardedSysexSources[32] = {};
     size_t numBytesDropped = 0;
 
-    bool hasRoom(size_t queueSpace, size_t realtimeSpace) const {
+    static constexpr size_t queueSpaceNeededToParse(size_t numInputBytes,
+        size_t sysexChunkSize) {
+        // An input byte can complete a two-byte message, such as a Program Change with running status.
+        size_t spacePerInputByte = ENTRY_HEADER_SIZE + 2;
+        // The input can complete a SysEx chunk that started with earlier input and then end the SysEx message with an End of Exclusive appended by the merger.
+        size_t sysexSpace = 2 * ENTRY_HEADER_SIZE + sysexChunkSize + 1;
+        return numInputBytes * spacePerInputByte + sysexSpace;
+    }
+
+    bool hasRoomToParse(size_t numInputBytes, size_t sysexChunkSize) const {
+        size_t queueSpace = queueSpaceNeededToParse(numInputBytes,
+            sysexChunkSize);
         return ownerQueue.freeSpace() >= queueSpace &&
             waitingQueue.freeSpace() >= queueSpace &&
-            REALTIME_QUEUE_SIZE - numRealtimeBytes >= realtimeSpace;
+            REALTIME_QUEUE_SIZE - numRealtimeBytes >= numInputBytes;
     }
 
     static bool isRealtime(const uint8_t* bytes, size_t size) {
@@ -279,7 +291,7 @@ struct MidiMerger {
             }
 
             owner = waitingQueue.headSource();
-            ownerQueue.moveEntriesFrom(waitingQueue, *owner);
+            ownerQueue = waitingQueue.extractEntriesFrom(*owner);
         }
     }
 

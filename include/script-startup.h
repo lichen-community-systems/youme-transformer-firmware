@@ -7,7 +7,7 @@
 #include <cstring> // strlen
 #include <optional> // nullopt
 #include <string_view> // string_view
-#include "console.h"
+#include "script-console.h"
 #include "script-runner.h"
 #include "stored-script.h"
 #include "tread.hpp"
@@ -29,7 +29,7 @@ struct ScriptStartup {
 
     StoredScript* storedScript = nullptr;
     ScriptRunner runner = {};
-    Console* console = nullptr;
+    ScriptConsole console = {};
     std::string_view builtInSource;
     const char* builtInName = "";
 
@@ -37,11 +37,11 @@ struct ScriptStartup {
     ScriptStartup(const ScriptStartup&) = delete;
 
     void init(StoredScript& script, ScriptRunner scriptRunner,
-        Console& startupConsole, std::string_view builtInScriptSource,
+        ScriptConsole startupConsole, std::string_view builtInScriptSource,
         const char* builtInScriptName) {
         storedScript = &script;
         runner = scriptRunner;
-        console = &startupConsole;
+        console = startupConsole;
         builtInSource = builtInScriptSource;
         builtInName = builtInScriptName;
     }
@@ -138,6 +138,6 @@ struct ScriptStartup {
     }
 
     void writeToConsole(const char* text) {
-        console->write(text, strlen(text));
+        console.write(text, strlen(text));
     }
 };

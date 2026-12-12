@@ -194,6 +194,14 @@ The host tests build run under AddressSanitizer and UndefinedBehaviorSanitizer.
 
 The script passes its arguments to `ctest`, and `-V` prints the result of each test.
 
+### Measure the Host Test Coverage
+
+Line and branch coverage of the host tests is provided. The script summarizes the coverage of all source file and writes a report to `build/coverage/html/index.html`.
+
+```sh
+./measure-coverage.sh
+```
+
 ## Using the YouMe Transformer
 
 Run these commands from the repository root using the Nix development shell. Connect the YouMe Transformer to its port labelled "To Host".

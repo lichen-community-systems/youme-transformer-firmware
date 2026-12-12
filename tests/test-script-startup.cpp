@@ -2,100 +2,55 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 #include <cstddef> // size_t
+#include <cstdio> // snprintf
 #include <cstdint> // uint8_t
-#include <cstring> // memcpy, strlen
+#include <cstring> // memcpy
 #include <string_view> // string_view
 #include <unity.h>
-#include "console.h"
-#include "grouped-sector-flash-driver.hpp"
-#include "mock-flash-driver.hpp"
+#include "assert-enum.h"
+#include "script-console.h"
 #include "script-partition-reader.h"
-#include "script-runner.h"
 #include "script-startup.h"
-#include "stored-script.h"
-#include "terminal.h"
+#include "script-storage-fixture.h"
 #include "tread.hpp"
-
-using ScriptFlash = Tread::GroupedSectorFlashDriver<Tread::MockFlashDriver, 8>;
-using ScriptStorage = Tread::LeveledStorage<ScriptFlash, 0, 2>;
+#include "utils/callback.hpp"
 
 constexpr char BUILT_IN_SOURCE[] = "var builtIn;";
 
-Tread::MockFlashDriver flash;
-ScriptFlash scriptFlash;
-ScriptStorage storage;
-StoredScript storedScript;
-Console console;
 ScriptStartup startup;
 char consoleText[512];
 size_t consoleTextLength;
-char runNames[256];
-size_t runNamesLength;
-char lastRunSource[256];
 
-static void append(char* text, size_t* length, const char* more,
-    size_t size) {
-    memcpy(text + *length, more, size);
-    *length += size;
-    text[*length] = '\0';
-}
+static void writeToConsole(const char* text, size_t size) {
+    TEST_ASSERT_LESS_THAN_size_t(sizeof(consoleText),
+        consoleTextLength + size);
 
-static Tread::Status readStorage(uint8_t* data, size_t maxSize,
-    size_t* bytesRead) {
-    return storage.read(data, maxSize, bytesRead);
-}
-
-static bool hasDamagedNewerRecord(void) {
-    return storage.state.hasDamagedNewerRecord;
-}
-
-static bool isTerminalConnected(void) {
-    return true;
-}
-
-static size_t writeToTerminal(const char* text, size_t size) {
-    append(consoleText, &consoleTextLength, text, size);
-    return size;
-}
-
-static bool runScript(const char* source, size_t size, const char* name) {
-    if (runNamesLength > 0) {
-        append(runNames, &runNamesLength, "; ", 2);
-    }
-    append(runNames, &runNamesLength, name, strlen(name));
-    memcpy(lastRunSource, source, size);
-    lastRunSource[size] = '\0';
-    return !std::string_view(source, size).starts_with("throw");
-}
-
-static void storeScript(const char* source) {
-    static uint8_t record[StoredScript::MAX_RECORD_SIZE];
-    size_t length = strlen(source);
-    record[0] = StoredScript::FORMAT_VERSION;
-    memcpy(record + 1, source, length);
-    TEST_ASSERT_TRUE(storage.write(record, length + 1) ==
-        Tread::Status::Success);
+    memcpy(consoleText + consoleTextLength, text, size);
+    consoleTextLength += size;
+    consoleText[consoleTextLength] = '\0';
 }
 
 static void damageNewestRecord(void) {
     size_t dataAddress = storage.recordAddress(storage.state.activeSector,
         storage.state.activePage) + ScriptStorage::headerSize;
     flash.buffer[dataAddress] ^= 0xFF;
-    TEST_ASSERT_TRUE(storage.init(&scriptFlash) == Tread::Status::Success);
+    ASSERT_EQUAL_ENUM(Tread::Status::Success, storage.init(&scriptFlash));
+}
+
+static void assertUnreadableReported(Tread::Status storageStatus) {
+    char expected[128];
+    snprintf(expected, sizeof(expected), "Couldn't read the script partition "
+        "(status %d). Using the built-in script instead.\r\n",
+        (int) storageStatus);
+    TEST_ASSERT_EQUAL_STRING(expected, consoleText);
 }
 
 void setUp(void) {
-    flash.init();
-    scriptFlash.init(&flash);
-    TEST_ASSERT_TRUE(storage.init(&scriptFlash) == Tread::Status::Success);
-    storedScript.init(ScriptPartitionReader{utils::bind<readStorage>(),
-        utils::bind<hasDamagedNewerRecord>()});
+    initScriptStorage();
     consoleTextLength = 0;
     consoleText[0] = '\0';
-    runNamesLength = 0;
-    runNames[0] = '\0';
-    console.init(Terminal{utils::bind<isTerminalConnected>(), utils::bind<writeToTerminal>()});
-    startup.init(storedScript, ScriptRunner{utils::bind<runScript>()}, console,
+    startup.init(storedScript, fakeRunner.runner(),
+        ScriptConsole{utils::bind<writeToConsole>()},
         std::string_view(BUILT_IN_SOURCE, sizeof(BUILT_IN_SOURCE) - 1),
         "built-in.js");
 }
@@ -107,18 +62,18 @@ void test_ScriptStartup_runsStoredScript(void) {
 
     StoredScriptStatus status = startup.run(Tread::Status::Success);
 
-    TEST_ASSERT_TRUE(status == StoredScriptStatus::RUNNING);
-    TEST_ASSERT_EQUAL_STRING("stored.js", runNames);
-    TEST_ASSERT_EQUAL_STRING("var stored;", lastRunSource);
+    ASSERT_EQUAL_ENUM(StoredScriptStatus::RUNNING, status);
+    TEST_ASSERT_EQUAL_STRING("stored.js", fakeRunner.names);
+    TEST_ASSERT_EQUAL_STRING("var stored;", fakeRunner.lastSource);
     TEST_ASSERT_EQUAL_STRING("", consoleText);
 }
 
 void test_ScriptStartup_runsBuiltInScriptWhenNoScriptIsStored(void) {
     StoredScriptStatus status = startup.run(Tread::Status::Success);
 
-    TEST_ASSERT_TRUE(status == StoredScriptStatus::ABSENT);
-    TEST_ASSERT_EQUAL_STRING("built-in.js", runNames);
-    TEST_ASSERT_EQUAL_STRING(BUILT_IN_SOURCE, lastRunSource);
+    ASSERT_EQUAL_ENUM(StoredScriptStatus::ABSENT, status);
+    TEST_ASSERT_EQUAL_STRING("built-in.js", fakeRunner.names);
+    TEST_ASSERT_EQUAL_STRING(BUILT_IN_SOURCE, fakeRunner.lastSource);
     TEST_ASSERT_EQUAL_STRING("", consoleText);
 }
 
@@ -127,8 +82,8 @@ void test_ScriptStartup_runsBuiltInScriptWhenStoredScriptFailsToLoad(void) {
 
     StoredScriptStatus status = startup.run(Tread::Status::Success);
 
-    TEST_ASSERT_TRUE(status == StoredScriptStatus::FAILED_TO_LOAD);
-    TEST_ASSERT_EQUAL_STRING("stored.js; built-in.js", runNames);
+    ASSERT_EQUAL_ENUM(StoredScriptStatus::FAILED_TO_LOAD, status);
+    TEST_ASSERT_EQUAL_STRING("stored.js; built-in.js", fakeRunner.names);
     TEST_ASSERT_EQUAL_STRING("The stored script failed to load. Using the "
         "built-in script instead.\r\n", consoleText);
 }
@@ -138,10 +93,9 @@ void test_ScriptStartup_runsBuiltInScriptWhenPartitionIsUnreadable(void) {
 
     StoredScriptStatus status = startup.run(Tread::Status::ReadError);
 
-    TEST_ASSERT_TRUE(status == StoredScriptStatus::UNREADABLE);
-    TEST_ASSERT_EQUAL_STRING("built-in.js", runNames);
-    TEST_ASSERT_EQUAL_STRING("Couldn't read the script partition (status 2). "
-        "Using the built-in script instead.\r\n", consoleText);
+    ASSERT_EQUAL_ENUM(StoredScriptStatus::UNREADABLE, status);
+    TEST_ASSERT_EQUAL_STRING("built-in.js", fakeRunner.names);
+    assertUnreadableReported(Tread::Status::ReadError);
 }
 
 void test_ScriptStartup_isFailure_isTrueOnlyForFailures(void) {
@@ -168,10 +122,9 @@ void test_ScriptStartup_runsBuiltInScriptWhenStoredScriptCannotBeRead(void) {
 
     StoredScriptStatus status = startup.run(Tread::Status::Success);
 
-    TEST_ASSERT_TRUE(status == StoredScriptStatus::UNREADABLE);
-    TEST_ASSERT_EQUAL_STRING("built-in.js", runNames);
-    TEST_ASSERT_EQUAL_STRING("Couldn't read the script partition (status 5). "
-        "Using the built-in script instead.\r\n", consoleText);
+    ASSERT_EQUAL_ENUM(StoredScriptStatus::UNREADABLE, status);
+    TEST_ASSERT_EQUAL_STRING("built-in.js", fakeRunner.names);
+    assertUnreadableReported(Tread::Status::ChecksumMismatch);
 }
 
 void test_ScriptStartup_runsBuiltInScriptWhenEveryStoredScriptIsDamaged(void) {
@@ -180,8 +133,8 @@ void test_ScriptStartup_runsBuiltInScriptWhenEveryStoredScriptIsDamaged(void) {
 
     StoredScriptStatus status = startup.run(Tread::Status::Success);
 
-    TEST_ASSERT_TRUE(status == StoredScriptStatus::DAMAGED);
-    TEST_ASSERT_EQUAL_STRING("built-in.js", runNames);
+    ASSERT_EQUAL_ENUM(StoredScriptStatus::DAMAGED, status);
+    TEST_ASSERT_EQUAL_STRING("built-in.js", fakeRunner.names);
     TEST_ASSERT_EQUAL_STRING("The stored script is damaged. Using the "
         "built-in script instead.\r\n", consoleText);
 }
@@ -193,9 +146,9 @@ void test_ScriptStartup_runsAnOlderScriptWhenTheNewestIsDamaged(void) {
 
     StoredScriptStatus status = startup.run(Tread::Status::Success);
 
-    TEST_ASSERT_TRUE(status == StoredScriptStatus::RUNNING_OLDER);
-    TEST_ASSERT_EQUAL_STRING("stored.js", runNames);
-    TEST_ASSERT_EQUAL_STRING("var older;", lastRunSource);
+    ASSERT_EQUAL_ENUM(StoredScriptStatus::RUNNING_OLDER, status);
+    TEST_ASSERT_EQUAL_STRING("stored.js", fakeRunner.names);
+    TEST_ASSERT_EQUAL_STRING("var older;", fakeRunner.lastSource);
     TEST_ASSERT_EQUAL_STRING("The newest stored script is damaged, so an "
         "older one is running.\r\n", consoleText);
 }

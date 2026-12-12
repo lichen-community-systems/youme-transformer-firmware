@@ -19,6 +19,7 @@ struct LED {
         pin = ledPin;
         pins = outputPins;
         isLit = false;
+        isBlinking = false;
     }
 
     void start() {

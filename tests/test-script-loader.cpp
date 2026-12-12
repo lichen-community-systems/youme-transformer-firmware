@@ -4,54 +4,38 @@
 #include <cstddef> // size_t
 #include <cstdint> // uint8_t, uint32_t
 #include <cstring> // memcpy, memset, strlen
-#include <optional> // optional
 #include <string_view> // string_view
 #include <unity.h>
-#include "console.h"
 #include "midi-stream.h"
-#include "grouped-sector-flash-driver.hpp"
-#include "mock-flash-driver.hpp"
+#include "script-console.h"
 #include "script-loader.h"
-#include "script-partition-reader.h"
 #include "script-partition-writer.h"
 #include "script-protocol.h"
-#include "script-runner.h"
 #include "script-startup.h"
-#include "stored-script.h"
-#include "terminal.h"
+#include "script-storage-fixture.h"
 #include "tread.hpp"
+#include "utils/callback.hpp"
 #include "utils/result.hpp"
 
-using ScriptFlash = Tread::GroupedSectorFlashDriver<Tread::MockFlashDriver, 8>;
-using ScriptStorage = Tread::LeveledStorage<ScriptFlash, 0, 2>;
+#define RECEIVE(...) do { \
+    const uint8_t bytes[] = {__VA_ARGS__}; \
+    lastReplySize = 0; \
+    loader.receiveSysex(bytes, sizeof(bytes)); \
+} while (0)
+
+#define ASSERT_REPLY_BYTES(...) do { \
+    const uint8_t expected[] = {__VA_ARGS__}; \
+    TEST_ASSERT_EQUAL_size_t(sizeof(expected), lastReplySize); \
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(expected, lastReply, sizeof(expected)); \
+} while (0)
 
 constexpr char BUILT_IN_SOURCE[] = "var builtIn;";
 
-Tread::MockFlashDriver flash;
-ScriptFlash scriptFlash;
-ScriptStorage storage;
-StoredScript storedScript;
-Console console;
 ScriptStartup startup;
 ScriptLoader loader;
 bool isWriteFailing;
-char runNames[256];
-size_t runNamesLength;
-char lastRunSource[4096];
 uint8_t lastReply[ScriptProtocol::MAX_MESSAGE_SIZE];
 size_t lastReplySize;
-
-static void append(char* text, size_t* length, const char* more,
-    size_t size) {
-    memcpy(text + *length, more, size);
-    *length += size;
-    text[*length] = '\0';
-}
-
-static Tread::Status readStorage(uint8_t* data, size_t maxSize,
-    size_t* bytesRead) {
-    return storage.read(data, maxSize, bytesRead);
-}
 
 static Tread::Status writeStorage(const uint8_t* data, size_t size) {
     if (isWriteFailing) {
@@ -59,25 +43,6 @@ static Tread::Status writeStorage(const uint8_t* data, size_t size) {
     }
 
     return storage.write(data, size);
-}
-
-static bool isTerminalConnected(void) {
-    return true;
-}
-
-static size_t writeToTerminal(const char* text, size_t size) {
-    (void) text;
-    return size;
-}
-
-static bool runScript(const char* source, size_t size, const char* name) {
-    if (runNamesLength > 0) {
-        append(runNames, &runNamesLength, "; ", 2);
-    }
-    append(runNames, &runNamesLength, name, strlen(name));
-    memcpy(lastRunSource, source, size);
-    lastRunSource[size] = '\0';
-    return !std::string_view(source, size).starts_with("throw");
 }
 
 static void recordReply(const uint8_t* bytes, size_t size) {
@@ -130,10 +95,16 @@ static void receiveInChunks(const uint8_t* message, size_t size,
 }
 
 static void sendScript(const char* source) {
-    sendNumber(ScriptProtocol::BEGIN, (uint32_t) strlen(source));
+    size_t length = strlen(source);
+    sendNumber(ScriptProtocol::BEGIN, (uint32_t) length);
     assertReply(ScriptProtocol::BEGIN, ScriptProtocol::SUCCESS);
-    send(ScriptProtocol::DATA, (const uint8_t*) source, strlen(source));
-    assertReply(ScriptProtocol::DATA, ScriptProtocol::SUCCESS);
+    for (size_t start = 0; start < length;
+        start += ScriptProtocol::MAX_PAYLOAD_SIZE) {
+        size_t size = length - start < ScriptProtocol::MAX_PAYLOAD_SIZE ?
+            length - start : ScriptProtocol::MAX_PAYLOAD_SIZE;
+        send(ScriptProtocol::DATA, (const uint8_t*) source + start, size);
+        assertReply(ScriptProtocol::DATA, ScriptProtocol::SUCCESS);
+    }
     sendNumber(ScriptProtocol::END, checksumOf(source));
 }
 
@@ -144,32 +115,39 @@ static void assertStoredSource(const char* expected) {
     TEST_ASSERT_EQUAL_STRING(expected, source.value->data());
 }
 
+static void initLoader(void) {
+    loader.init(storedScript, ScriptPartitionWriter{utils::bind<writeStorage>()},
+        fakeRunner.runner(), startup, MidiStream{utils::bind<recordReply>()});
+}
+
 void setUp(void) {
-    flash.init();
-    scriptFlash.init(&flash);
-    TEST_ASSERT_TRUE(storage.init(&scriptFlash) == Tread::Status::Success);
+    initScriptStorage();
     isWriteFailing = false;
-    runNamesLength = 0;
-    runNames[0] = '\0';
     lastReplySize = 0;
-    storedScript.init(ScriptPartitionReader{utils::bind<readStorage>()});
-    console.init(Terminal{utils::bind<isTerminalConnected>(), utils::bind<writeToTerminal>()});
-    startup.init(storedScript, ScriptRunner{utils::bind<runScript>()}, console,
+    startup.init(storedScript, fakeRunner.runner(),
+        ScriptConsole{},
         std::string_view(BUILT_IN_SOURCE, sizeof(BUILT_IN_SOURCE) - 1),
         "built-in.js");
-    loader.init(storedScript, ScriptPartitionWriter{utils::bind<writeStorage>()},
-        ScriptRunner{utils::bind<runScript>()}, startup, MidiStream{utils::bind<recordReply>()});
+    initLoader();
 }
 
 void tearDown(void) {}
 
 void test_ScriptLoader_storesAndRunsScript(void) {
-    sendScript("var a = 1;");
+    RECEIVE(0xF0, 0x7D, 0x59, 0x4D, 0x01, 0x01, 0x00, 0x06, 0x00, 0x00, 0x00,
+        0xF7);
+    assertReply(ScriptProtocol::BEGIN, ScriptProtocol::SUCCESS);
+    RECEIVE(0xF0, 0x7D, 0x59, 0x4D, 0x01, 0x02, 0x00, 0x76, 0x61, 0x72, 0x20,
+        0x61, 0x3B, 0xF7);
+    assertReply(ScriptProtocol::DATA, ScriptProtocol::SUCCESS);
 
-    assertReply(ScriptProtocol::END, ScriptProtocol::SUCCESS);
-    TEST_ASSERT_EQUAL_STRING("stored.js", runNames);
-    TEST_ASSERT_EQUAL_STRING("var a = 1;", lastRunSource);
-    assertStoredSource("var a = 1;");
+    RECEIVE(0xF0, 0x7D, 0x59, 0x4D, 0x01, 0x03, 0x0B, 0x37, 0x0C, 0x7D, 0x7C,
+        0xF7);
+
+    ASSERT_REPLY_BYTES(0xF0, 0x7D, 0x59, 0x4D, 0x01, 0x03, 0x00, 0x00, 0xF7);
+    TEST_ASSERT_EQUAL_STRING("stored.js", fakeRunner.names);
+    TEST_ASSERT_EQUAL_STRING("var a;", fakeRunner.lastSource);
+    assertStoredSource("var a;");
 }
 
 void test_ScriptLoader_receivesSourceInSeveralDataRequests(void) {
@@ -185,6 +163,15 @@ void test_ScriptLoader_receivesSourceInSeveralDataRequests(void) {
     assertStoredSource(source);
 }
 
+void test_ScriptLoader_runsAScriptShorterThanThePreviousOne(void) {
+    sendScript("var longer;");
+
+    sendScript("var a;");
+
+    assertReply(ScriptProtocol::END, ScriptProtocol::SUCCESS);
+    TEST_ASSERT_EQUAL_STRING("var a;", fakeRunner.lastSource);
+}
+
 void test_ScriptLoader_repliesTooLargeToScriptLongerThanARecord(void) {
     sendNumber(ScriptProtocol::BEGIN, ScriptLoader::MAX_SOURCE_SIZE + 1);
     assertReply(ScriptProtocol::BEGIN, ScriptProtocol::TOO_LARGE);
@@ -197,8 +184,7 @@ void test_ScriptLoader_repliesTooLargeToScriptLongerThanARecord(void) {
 
 void test_ScriptLoader_repliesChecksumMismatchAndKeepsStoredScript(void) {
     sendScript("var old;");
-    runNamesLength = 0;
-    runNames[0] = '\0';
+    fakeRunner.clear();
     const char* source = "var new;";
     sendNumber(ScriptProtocol::BEGIN, (uint32_t) strlen(source));
     send(ScriptProtocol::DATA, (const uint8_t*) source, strlen(source));
@@ -206,20 +192,19 @@ void test_ScriptLoader_repliesChecksumMismatchAndKeepsStoredScript(void) {
     sendNumber(ScriptProtocol::END, checksumOf(source) + 1);
 
     assertReply(ScriptProtocol::END, ScriptProtocol::CHECKSUM_MISMATCH);
-    TEST_ASSERT_EQUAL_STRING("", runNames);
+    TEST_ASSERT_EQUAL_STRING("", fakeRunner.names);
     assertStoredSource("var old;");
 }
 
 void test_ScriptLoader_repliesLoadFailedAndRunsStoredScriptAgain(void) {
     sendScript("var old;");
-    runNamesLength = 0;
-    runNames[0] = '\0';
+    fakeRunner.clear();
 
     sendScript("throw 1;");
 
     assertReply(ScriptProtocol::END, ScriptProtocol::LOAD_FAILED);
-    TEST_ASSERT_EQUAL_STRING("stored.js; stored.js", runNames);
-    TEST_ASSERT_EQUAL_STRING("var old;", lastRunSource);
+    TEST_ASSERT_EQUAL_STRING("stored.js; stored.js", fakeRunner.names);
+    TEST_ASSERT_EQUAL_STRING("var old;", fakeRunner.lastSource);
     assertStoredSource("var old;");
 }
 
@@ -229,20 +214,23 @@ void test_ScriptLoader_repliesWriteFailedWhenTheScriptCannotBeStored(void) {
     sendScript("var a = 1;");
 
     assertReply(ScriptProtocol::END, ScriptProtocol::WRITE_FAILED);
-    TEST_ASSERT_EQUAL_STRING("stored.js", runNames);
+    TEST_ASSERT_EQUAL_STRING("stored.js", fakeRunner.names);
     TEST_ASSERT_FALSE(storedScript.readSource().value.has_value());
 }
 
 void test_ScriptLoader_storesEmptyScriptAndRunsBuiltInScript(void) {
     sendScript("var old;");
-    runNamesLength = 0;
-    runNames[0] = '\0';
+    fakeRunner.clear();
 
-    sendNumber(ScriptProtocol::BEGIN, 0);
-    sendNumber(ScriptProtocol::END, checksumOf(""));
+    RECEIVE(0xF0, 0x7D, 0x59, 0x4D, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0xF7);
+    assertReply(ScriptProtocol::BEGIN, ScriptProtocol::SUCCESS);
 
-    assertReply(ScriptProtocol::END, ScriptProtocol::SUCCESS);
-    TEST_ASSERT_EQUAL_STRING("built-in.js", runNames);
+    RECEIVE(0xF0, 0x7D, 0x59, 0x4D, 0x01, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0xF7);
+
+    ASSERT_REPLY_BYTES(0xF0, 0x7D, 0x59, 0x4D, 0x01, 0x03, 0x00, 0x00, 0xF7);
+    TEST_ASSERT_EQUAL_STRING("built-in.js", fakeRunner.names);
     TEST_ASSERT_FALSE(storedScript.readSource().value.has_value());
 }
 
@@ -253,7 +241,7 @@ void test_ScriptLoader_repliesOutOfOrderToDataAndEndWithoutBegin(void) {
     sendNumber(ScriptProtocol::END, checksumOf(""));
 
     assertReply(ScriptProtocol::END, ScriptProtocol::OUT_OF_ORDER);
-    TEST_ASSERT_EQUAL_STRING("", runNames);
+    TEST_ASSERT_EQUAL_STRING("", fakeRunner.names);
 }
 
 void test_ScriptLoader_repliesOutOfOrderToDataBeyondTheLength(void) {
@@ -271,7 +259,7 @@ void test_ScriptLoader_repliesOutOfOrderToEndBeforeAllTheData(void) {
     sendNumber(ScriptProtocol::END, checksumOf("var"));
 
     assertReply(ScriptProtocol::END, ScriptProtocol::OUT_OF_ORDER);
-    TEST_ASSERT_EQUAL_STRING("", runNames);
+    TEST_ASSERT_EQUAL_STRING("", fakeRunner.names);
 }
 
 void test_ScriptLoader_repliesUnsupportedToUnsupportedRequests(void) {
@@ -292,7 +280,8 @@ void test_ScriptLoader_repliesUnsupportedToUnsupportedRequests(void) {
 }
 
 void test_ScriptLoader_ignoresMessagesForOtherDevices(void) {
-    const uint8_t otherDevice[] = {0xF0, 0x7E, 0x00, 0x06, 0x01, 0xF7};
+    const uint8_t otherDevice[] = {0xF0, 0x7D, 0x00, 0x00, 0x01, 0x01, 0x00,
+        0x06, 0x00, 0x00, 0x00, 0xF7};
     lastReplySize = 0;
 
     loader.receive(otherDevice, sizeof(otherDevice));
@@ -335,10 +324,54 @@ void test_ScriptLoader_ignoresSysexTooLongForARequest(void) {
     assertReply(ScriptProtocol::BEGIN, ScriptProtocol::SUCCESS);
 }
 
+void test_ScriptLoader_storesAndRunsTheLargestScript(void) {
+    static char source[ScriptLoader::MAX_SOURCE_SIZE + 1];
+    for (size_t i = 0; i < ScriptLoader::MAX_SOURCE_SIZE; i++) {
+        source[i] = (char) ('a' + i % 26);
+    }
+
+    sendScript(source);
+
+    assertReply(ScriptProtocol::END, ScriptProtocol::SUCCESS);
+    TEST_ASSERT_EQUAL_STRING(source, fakeRunner.lastSource);
+    assertStoredSource(source);
+}
+
+void test_ScriptLoader_repliesWriteFailedWhenTheEmptyScriptCannotBeStored(void) {
+    sendScript("var old;");
+    fakeRunner.clear();
+    isWriteFailing = true;
+
+    sendScript("");
+
+    assertReply(ScriptProtocol::END, ScriptProtocol::WRITE_FAILED);
+    TEST_ASSERT_EQUAL_STRING("", fakeRunner.names);
+    assertStoredSource("var old;");
+}
+
+void test_ScriptLoader_repliesOutOfOrderToASecondEnd(void) {
+    sendScript("var a;");
+    fakeRunner.clear();
+
+    sendNumber(ScriptProtocol::END, checksumOf("var a;"));
+
+    assertReply(ScriptProtocol::END, ScriptProtocol::OUT_OF_ORDER);
+    TEST_ASSERT_EQUAL_STRING("", fakeRunner.names);
+}
+
+void test_ScriptLoader_cancelsAStoreInProgressWhenBeginIsTooLarge(void) {
+    sendNumber(ScriptProtocol::BEGIN, 6);
+    sendNumber(ScriptProtocol::BEGIN, ScriptLoader::MAX_SOURCE_SIZE + 1);
+
+    send(ScriptProtocol::DATA, (const uint8_t*) "var a;", 6);
+
+    assertReply(ScriptProtocol::DATA, ScriptProtocol::OUT_OF_ORDER);
+}
+
 void test_ScriptLoader_init_cancelsAStoreInProgress(void) {
     sendNumber(ScriptProtocol::BEGIN, 6);
 
-    setUp();
+    initLoader();
     send(ScriptProtocol::DATA, (const uint8_t*) "var a;", 6);
 
     assertReply(ScriptProtocol::DATA, ScriptProtocol::OUT_OF_ORDER);
@@ -349,6 +382,7 @@ int main(void) {
 
     RUN_TEST(test_ScriptLoader_storesAndRunsScript);
     RUN_TEST(test_ScriptLoader_receivesSourceInSeveralDataRequests);
+    RUN_TEST(test_ScriptLoader_runsAScriptShorterThanThePreviousOne);
     RUN_TEST(test_ScriptLoader_repliesTooLargeToScriptLongerThanARecord);
     RUN_TEST(test_ScriptLoader_repliesChecksumMismatchAndKeepsStoredScript);
     RUN_TEST(test_ScriptLoader_repliesLoadFailedAndRunsStoredScriptAgain);
@@ -362,6 +396,10 @@ int main(void) {
     RUN_TEST(test_ScriptLoader_assemblesRequestsFromSysexChunks);
     RUN_TEST(test_ScriptLoader_ignoresAnInterruptedRequest);
     RUN_TEST(test_ScriptLoader_ignoresSysexTooLongForARequest);
+    RUN_TEST(test_ScriptLoader_storesAndRunsTheLargestScript);
+    RUN_TEST(test_ScriptLoader_repliesWriteFailedWhenTheEmptyScriptCannotBeStored);
+    RUN_TEST(test_ScriptLoader_repliesOutOfOrderToASecondEnd);
+    RUN_TEST(test_ScriptLoader_cancelsAStoreInProgressWhenBeginIsTooLarge);
     RUN_TEST(test_ScriptLoader_init_cancelsAStoreInProgress);
 
     return UNITY_END();

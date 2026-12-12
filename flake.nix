@@ -41,6 +41,7 @@
               pkgs.gcc-arm-embedded
               pkgs.git
               pkgs.libjack2
+              pkgs.llvmPackages_22.llvm
               pkgs.nodejs
               pkgs.picotool
               pkgs.pkg-config
@@ -49,6 +50,9 @@
               pkgs.tio
             ]
             ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.alsa-lib ];
+            # llvm-cov gets coverage recorded by clang.
+            COVERAGE_CC = "${pkgs.llvmPackages_22.clang}/bin/clang";
+            COVERAGE_CXX = "${pkgs.llvmPackages_22.clang}/bin/clang++";
             PICO_TOOLCHAIN_PATH = "${pkgs.gcc-arm-embedded}";
             picotool_DIR = "${pkgs.picotool}/lib/cmake/picotool";
           };

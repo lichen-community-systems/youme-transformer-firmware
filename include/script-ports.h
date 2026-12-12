@@ -3,9 +3,9 @@
 
 #pragma once
 
+#include <cstddef> // size_t
 #include <cstdint> // uint8_t
 #include "midi-merger.h"
-#include "midi-ports.h"
 #include "midi-receiver.h"
 #include "midi-stream.h"
 #include "script-input.h"
@@ -14,7 +14,12 @@
 #include "utils/callback.hpp"
 
 struct ScriptPorts {
-    using Source = ScriptMidiSource<MidiPorts::SYSEX_BUFFER_SIZE>;
+    static constexpr size_t SYSEX_BUFFER_SIZE = 32;
+
+    static_assert(SYSEX_BUFFER_SIZE + 1 <= MidiMerger::MAX_ENTRY_LENGTH,
+        "A merger entry must be large enough to fit a SysEx chunk and an End of Exclusive message.");
+
+    using Source = ScriptMidiSource<SYSEX_BUFFER_SIZE>;
 
     enum SourceID : uint8_t {
         SCRIPT_SOURCE,
@@ -40,17 +45,18 @@ struct ScriptPorts {
             utils::bind<&ScriptInput::hasRoomToParse>(&input)};
     }
 
-    void init(MidiPorts& ports, Script script, MidiStream requests) {
+    void init(MidiMerger& uartOutput, MidiMerger& usbDeviceOutput,
+        MidiMerger& usbHostOutput, Script script, MidiStream requests) {
         const MidiMerger* const outputs[ScriptInput::MAX_OUTPUTS] = {
-            &ports.uartOutput, &ports.usbDeviceOutput, &ports.usbHostOutput
+            &uartOutput, &usbDeviceOutput, &usbHostOutput
         };
         uartInput.init("trs", outputs, script, MidiStream{});
         usbDeviceInput.init("usbDevice", outputs, script, requests);
         usbHostInput.init("usbHost", outputs, script, MidiStream{});
 
-        uartSource.init(SCRIPT_SOURCE, &ports.uartOutput);
-        usbDeviceSource.init(SCRIPT_SOURCE, &ports.usbDeviceOutput);
-        usbHostSource.init(SCRIPT_SOURCE, &ports.usbHostOutput);
-        replySource.init(REPLY_SOURCE, &ports.usbDeviceOutput);
+        uartSource.init(SCRIPT_SOURCE, &uartOutput);
+        usbDeviceSource.init(SCRIPT_SOURCE, &usbDeviceOutput);
+        usbHostSource.init(SCRIPT_SOURCE, &usbHostOutput);
+        replySource.init(REPLY_SOURCE, &usbDeviceOutput);
     }
 };

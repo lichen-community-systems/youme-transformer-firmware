@@ -42,7 +42,7 @@ struct ScriptUpload {
                 return buildBegin(message);
             case Stage::Data:
                 lastCommand = ScriptProtocol::DATA;
-                return takeData(message);
+                return extractData(message);
             case Stage::End:
                 stage = Stage::Done;
                 lastCommand = ScriptProtocol::END;
@@ -61,7 +61,7 @@ struct ScriptUpload {
             sizeof(length), message);
     }
 
-    [[nodiscard]] size_t takeData(uint8_t* message) {
+    [[nodiscard]] size_t extractData(uint8_t* message) {
         size_t size = sourceSize - numSourceBytesSent;
         if (size > ScriptProtocol::MAX_PAYLOAD_SIZE) {
             size = ScriptProtocol::MAX_PAYLOAD_SIZE;

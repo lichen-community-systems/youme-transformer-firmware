@@ -3,12 +3,13 @@
 
 #pragma once
 
+#include <cstddef> // size_t
 #include <cstdint> // uint8_t
 #include "midi-input.h"
 
-#define SYSEX_CHUNK_SIZE 4
+constexpr size_t SYSEX_CHUNK_SIZE = 4;
 
-MidiInput<SYSEX_CHUNK_SIZE> input;
+inline MidiInput<SYSEX_CHUNK_SIZE> input;
 
 #define FEED(...) do { \
     const uint8_t bytes[] = {__VA_ARGS__}; \

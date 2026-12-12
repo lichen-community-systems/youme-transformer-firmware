@@ -58,8 +58,8 @@ int main() {
         ScriptPorts::receiverFor(scriptPorts.usbDeviceInput),
         ScriptPorts::receiverFor(scriptPorts.usbHostInput),
         MidiReceiver{utils::bind<&StatusLights::showNotes>(&statusLights)});
-    scriptPorts.init(midiPorts,
-        Script{utils::bind<&ScriptHost::receiveMessage>(&scriptHost)},
+    scriptPorts.init(midiPorts.uartOutput, midiPorts.usbDeviceOutput,
+        midiPorts.usbHostOutput, Script{utils::bind<&ScriptHost::receiveMessage>(&scriptHost)},
         MidiStream{utils::bind<&ScriptLoader::receiveSysex>(
             &scriptHost.loader)});
     console.init(Terminal{utils::bind<USBSerialTerminal::isConnected>(),

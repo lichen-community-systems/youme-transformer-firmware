@@ -13,43 +13,15 @@
 #include <thread> // sleep_for
 #include <vector> // vector
 #include "RtMidi.h"
+#include "load-options.h"
 #include "script-protocol.h"
 #include "script-upload.h"
 
-constexpr char DEFAULT_PORT_NAME[] = "YouMe Transformer";
 constexpr std::chrono::milliseconds REPLY_TIMEOUT{5000};
 constexpr std::chrono::milliseconds POLL_INTERVAL{1};
 constexpr char USAGE[] =
     "Usage: load-youme-script.sh [--port NAME] SCRIPT\n"
     "       load-youme-script.sh [--port NAME] --clear\n";
-
-struct Options {
-    std::string portName = DEFAULT_PORT_NAME;
-    std::optional<std::string> scriptPath;
-    bool clear = false;
-};
-
-static std::optional<Options> parseOptions(int argc, char** argv) {
-    Options options;
-    for (int i = 1; i < argc; i++) {
-        std::string argument = argv[i];
-        if (argument == "--port" && i + 1 < argc) {
-            options.portName = argv[++i];
-        } else if (argument == "--clear") {
-            options.clear = true;
-        } else if (!options.scriptPath && !argument.starts_with("--")) {
-            options.scriptPath = argument;
-        } else {
-            return std::nullopt;
-        }
-    }
-
-    if (options.clear == options.scriptPath.has_value()) {
-        return std::nullopt;
-    }
-
-    return options;
-}
 
 static std::optional<std::string> readSource(const Options& options) {
     if (options.clear) {

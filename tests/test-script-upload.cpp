@@ -6,6 +6,7 @@
 #include <cstring> // strlen
 #include <optional> // optional
 #include <unity.h>
+#include "assert-enum.h"
 #include "script-protocol.h"
 #include "script-upload.h"
 #include "utils/result.hpp"
@@ -34,7 +35,7 @@ static void assertNextData(const char* expected, size_t expectedSize) {
     uint8_t payload[ScriptProtocol::MAX_PAYLOAD_SIZE];
     utils::Result<ScriptProtocol::Message, ScriptProtocol::ReadStatus> request =
         ScriptProtocol::readMessage(message, size, payload);
-    TEST_ASSERT_TRUE(request.status == ScriptProtocol::ReadStatus::Ok);
+    ASSERT_EQUAL_ENUM(ScriptProtocol::ReadStatus::Ok, request.status);
     TEST_ASSERT_EQUAL_HEX8(ScriptProtocol::DATA, request.value->command);
     TEST_ASSERT_EQUAL_size_t(expectedSize, request.value->payloadSize);
     TEST_ASSERT_EQUAL_HEX8_ARRAY(expected, payload, expectedSize);
@@ -51,9 +52,14 @@ void setUp(void) {
 
 void tearDown(void) {}
 
-void test_ScriptUpload_beginsWithTheSourceLength(void) {
+void test_ScriptUpload_sendsTheLengthTheSourceAndItsChecksum(void) {
     ASSERT_NEXT_REQUEST(0xF0, 0x7D, 0x59, 0x4D, 0x01, 0x01, 0x00, 0x06, 0x00,
         0x00, 0x00, 0xF7);
+    ASSERT_NEXT_REQUEST(0xF0, 0x7D, 0x59, 0x4D, 0x01, 0x02, 0x00, 0x76, 0x61,
+        0x72, 0x20, 0x61, 0x3B, 0xF7);
+    ASSERT_NEXT_REQUEST(0xF0, 0x7D, 0x59, 0x4D, 0x01, 0x03, 0x0B, 0x37, 0x0C,
+        0x7D, 0x7C, 0xF7);
+    TEST_ASSERT_EQUAL_size_t(0, upload.nextRequest(message));
 }
 
 void test_ScriptUpload_sendsTheSourceInDataRequestsOfUpTo256Bytes(void) {
@@ -66,15 +72,6 @@ void test_ScriptUpload_sendsTheSourceInDataRequestsOfUpTo256Bytes(void) {
 
     assertNextData(source, 256);
     assertNextData(source + 256, sizeof(source) - 256);
-}
-
-void test_ScriptUpload_endsWithTheSourcesChecksum(void) {
-    skipRequest();
-    skipRequest();
-
-    ASSERT_NEXT_REQUEST(0xF0, 0x7D, 0x59, 0x4D, 0x01, 0x03, 0x0B, 0x37, 0x0C,
-        0x7D, 0x7C, 0xF7);
-    TEST_ASSERT_EQUAL_size_t(0, upload.nextRequest(message));
 }
 
 void test_ScriptUpload_sendsNoDataForAnEmptySource(void) {
@@ -102,7 +99,8 @@ void test_ScriptUpload_ignoresMessagesThatDoNotReplyToItsLastRequest(void) {
     skipRequest();
     const uint8_t replyToData[] = {0xF0, 0x7D, 0x59, 0x4D, 0x01, 0x02, 0x00,
         0x00, 0xF7};
-    const uint8_t forAnotherDevice[] = {0xF0, 0x7D, 0x01, 0x02, 0xF7};
+    const uint8_t forAnotherDevice[] = {0xF0, 0x7D, 0x00, 0x00, 0x01, 0x01,
+        0x00, 0x03, 0xF7};
     const uint8_t withoutStatus[] = {0xF0, 0x7D, 0x59, 0x4D, 0x01, 0x01,
         0xF7};
 
@@ -115,9 +113,8 @@ void test_ScriptUpload_ignoresMessagesThatDoNotReplyToItsLastRequest(void) {
 int main(void) {
     UNITY_BEGIN();
 
-    RUN_TEST(test_ScriptUpload_beginsWithTheSourceLength);
+    RUN_TEST(test_ScriptUpload_sendsTheLengthTheSourceAndItsChecksum);
     RUN_TEST(test_ScriptUpload_sendsTheSourceInDataRequestsOfUpTo256Bytes);
-    RUN_TEST(test_ScriptUpload_endsWithTheSourcesChecksum);
     RUN_TEST(test_ScriptUpload_sendsNoDataForAnEmptySource);
     RUN_TEST(test_ScriptUpload_readsTheStatusOfTheReplyToItsLastRequest);
     RUN_TEST(test_ScriptUpload_ignoresMessagesThatDoNotReplyToItsLastRequest);
